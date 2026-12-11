@@ -25,18 +25,22 @@ jobs:
       - name: APK fordítása
         run: gradle assembleDebug --no-daemon
 
-      - name: APK átnevezése
-        run: cp app/build/outputs/apk/debug/app-debug.apk HivasfelvetelTeszt.apk
+      - name: APK-k átnevezése
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk HivasfelvetelTeszt.apk
+          cp emlekezteto/build/outputs/apk/debug/emlekezteto-debug.apk FelvetelEmlekezteto.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: HivasfelvetelTeszt
-          path: HivasfelvetelTeszt.apk
+          name: APK-k
+          path: '*.apk'
 
       - name: Letölthető kiadás készítése
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
-          name: Hívásfelvétel teszt ${{ github.run_number }}
-          files: HivasfelvetelTeszt.apk
+          name: Verzió ${{ github.run_number }}
+          files: |
+            FelvetelEmlekezteto.apk
+            HivasfelvetelTeszt.apk
           make_latest: true

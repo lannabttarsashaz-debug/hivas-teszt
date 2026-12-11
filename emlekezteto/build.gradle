@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'hu.lanna.emlekezteto'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'hu.lanna.emlekezteto'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // Állandó aláírókulcs, hogy a frissítések a régi verzió fölé települjenek.
+    signingConfigs {
+        lanna {
+            storeFile file('lanna.keystore')
+            storePassword 'lanna2026'
+            keyAlias 'lanna'
+            keyPassword 'lanna2026'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.lanna
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
