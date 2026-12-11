@@ -114,18 +114,8 @@ public class MainActivity extends Activity {
         root.addView(title);
         root.addView(text("Kihangosított hívás közben kipróbáljuk, hallatszik-e mindkét fél a felvételen.", 15, false));
 
-        // 1. kisegítő
-        root.addView(header("1. Kisegítő szolgáltatás"));
-        kisegitoStatus = text("", 15, true);
-        root.addView(kisegitoStatus);
-        Button openA11y = button("Kisegítő lehetőségek megnyitása");
-        openA11y.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        root.addView(openA11y);
-        root.addView(small("Ott keresd: Telepített alkalmazások → Hívásfelvétel teszt → bekapcsolás. "
-                + "Ha szürke és nem engedi, nézd meg a használati útmutatót."));
-
         // 2. hangforrás
-        root.addView(header("2. Hangforrás"));
+        root.addView(header("1. Hangforrás"));
         sourceGroup = new RadioGroup(this);
         for (int i = 0; i < SOURCES.length; i++) {
             RadioButton rb = new RadioButton(this);
@@ -139,7 +129,7 @@ public class MainActivity extends Activity {
         root.addView(sourceGroup);
 
         // 3. felvétel
-        root.addView(header("3. Felvétel"));
+        root.addView(header("2. Felvétel"));
         startStop = button("Felvétel indítása");
         startStop.setTextSize(18);
         startStop.setOnClickListener(v -> toggleRecording());
@@ -151,7 +141,7 @@ public class MainActivity extends Activity {
                 + "A hívás után a felvételt itt vagy az értesítésben állíthatod le."));
 
         // 4. felvételek
-        root.addView(header("4. Felvételek"));
+        root.addView(header("3. Felvételek"));
         listBox = new LinearLayout(this);
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox);
@@ -208,10 +198,6 @@ public class MainActivity extends Activity {
     }
 
     private void updateState() {
-        boolean a11y = isAccessibilityOn(this);
-        kisegitoStatus.setText(a11y ? "✅ Bekapcsolva" : "⭕ Kikapcsolva");
-        kisegitoStatus.setTextColor(a11y ? Color.parseColor("#2E7D32") : Color.parseColor("#9E6B00"));
-
         boolean rec = RecorderService.isRecording;
         startStop.setText(rec ? "■  Felvétel leállítása" : "●  Felvétel indítása");
         sourceGroup.setEnabled(!rec);
@@ -254,7 +240,7 @@ public class MainActivity extends Activity {
         String a11y = p.length > 3 ? (p[3].endsWith("BE") ? "kisegítő BE" : "kisegítő KI") : "";
 
         card.addView(text(when, 16, true));
-        card.addView(small(src + "  •  " + a11y + "  •  " + duration(f)));
+        card.addView(small(src + "  •  " + duration(f)));
 
         String stats = readStats(f);
         if (stats != null) card.addView(small(stats));

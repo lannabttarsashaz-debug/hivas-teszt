@@ -25,17 +25,5 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <service
-            android:name=".TesztKisegitoService"
-            android:exported="false"
-            android:label="Hívásfelvétel teszt"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/kisegito_config" />
-        </service>
     </application>
 </manifest>
