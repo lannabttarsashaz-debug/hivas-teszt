@@ -1,6 +1,9 @@
 package hu.lanna.muse;
 
 import android.app.Activity;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.widget.TextView;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
@@ -27,7 +30,35 @@ public class MainActivity extends Activity {
             if (e.getActionMasked() == MotionEvent.ACTION_UP && muse.hitsDragon(e.getX(), e.getY())) muse.tap();
             return true;
         });
-        setContentView(muse);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.addView(muse, new android.widget.FrameLayout.LayoutParams(-1, -1));
+
+        // táncgomb: megnyomva folyamatosan táncol, újra megnyomva abbahagyja
+        float dp = getResources().getDisplayMetrics().density;
+        danceBtn = new TextView(this);
+        danceBtn.setGravity(Gravity.CENTER);
+        danceBtn.setTextSize(30);
+        danceBtn.setTextColor(0xFFFFF4D6);
+        styleDance(false);
+        danceBtn.setOnClickListener(v -> styleDance(muse.toggleDance()));
+        int size = (int) (72 * dp);
+        android.widget.FrameLayout.LayoutParams lp =
+                new android.widget.FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = (int) (36 * dp);
+        root.addView(danceBtn, lp);
+        setContentView(root);
+    }
+
+    private TextView danceBtn;
+
+    private void styleDance(boolean on) {
+        float dp = getResources().getDisplayMetrics().density;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(on ? 0xFFD8A53A : 0x553D2A6B);
+        bg.setStroke((int) (2 * dp), on ? 0xFFFFE9A8 : 0x99D8B76A);
+        danceBtn.setBackground(bg);
+        danceBtn.setText(on ? "♫" : "♪");
     }
 
     @Override

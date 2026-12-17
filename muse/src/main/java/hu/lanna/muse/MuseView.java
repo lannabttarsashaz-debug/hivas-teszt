@@ -71,6 +71,8 @@ public class MuseView extends View {
     private long flapStart = -1, nextFlap;
 
     private int act = A_NONE, lastAct = A_NONE;
+    private boolean dancing;          // folyamatos tánc a gombbal
+    private long danceStart, danceStop = -1;
     private long actStart;
     private float seed;
 
@@ -131,12 +133,30 @@ public class MuseView extends View {
 
     public void jump() { jumpStart = SystemClock.uptimeMillis(); flap(); }
 
+    /** Táncgomb: be/ki. Visszaadja, hogy most táncol-e. */
+    public boolean toggleDance() {
+        long now = SystemClock.uptimeMillis();
+        lastActivity = now;
+        if (!dancing) {
+            dancing = true;
+            danceStart = now;
+            danceStop = -1;
+            act = A_NONE;
+            jumpStart = -1;
+            setPose(IDLE, 0);
+        } else {
+            danceStop = now; // kecsesen abbahagyja
+        }
+        return danceStop < 0;
+    }
+
     private void flap() { flapStart = SystemClock.uptimeMillis(); }
 
     /** Koppintás: egyszer = valami aranyos mozdulat, gyorsan kétszer = almát eszik. */
     public void tap() {
         long now = SystemClock.uptimeMillis();
         lastActivity = now;
+        if (dancing) return; // tánc közben a gombbal lehet megállítani
         if (pose == SLEEP) { setPose(WAVE, 1600); flap(); return; }
         if (now - lastTap < 350) {
             act = A_NONE; jumpStart = -1;
@@ -210,7 +230,8 @@ public class MuseView extends View {
         }
         float p = act == A_NONE ? 0 : (now - actStart) / (float) DUR[act];
         if (act != A_NONE && p >= 1) { act = A_NONE; p = 0; }
-        boolean busy = act != A_NONE || pose != IDLE;
+        if (dancing && danceStop > 0 && now - danceStop > 450) { dancing = false; danceStop = -1; lastActivity = now; }
+        boolean busy = act != A_NONE || pose != IDLE || dancing;
         if (!busy && now - lastActivity > SLEEP_AFTER_MS) {
             setPose(SLEEP, 25_000 + rnd.nextInt(20_000)); // csak egy rövid szundi
         }
@@ -226,6 +247,7 @@ public class MuseView extends View {
         }
 
         computeAction(p, t);
+        if (dancing) computeDance(now);
 
         // szárnycsapás szöge (fokban; pozitív = szárnyvég fel)
         wingAngle = (float) Math.sin(t * 1.4) * 2.5f + aWing;
@@ -290,6 +312,7 @@ public class MuseView extends View {
         }
         if (sleeping) drawZzz(c, t);
         drawFront(c, p, t);
+        if (dancing) drawNotesLoop(c, now);
         c.restore();
 
         if (act == A_SNOW) drawSnow(c, p, t, w, h);
@@ -379,6 +402,52 @@ public class MuseView extends View {
                 // a pillangó leszállásakor kicsit felnéz és örül
                 if (p > 0.33f && p < 0.62f) aRot = -2.5f * (float) Math.sin((p - 0.33f) / 0.29f * Math.PI);
                 break;
+        }
+    }
+
+    private float danceEnv(long now) {
+        float e = Math.min(1f, (now - danceStart) / 350f);
+        if (danceStop > 0) e *= clamp01(1 - (now - danceStop) / 450f);
+        return e;
+    }
+
+    private void computeDance(long now) {
+        float e = danceEnv(now);
+        float b = (now - danceStart) / 450f; // ütemek
+        float s = (float) Math.sin(Math.PI * b);
+        aY = -Math.abs(s) * 0.05f * e;
+        aRot = 7 * s * e;
+        aX = 0.03f * s * e;
+        aWing = 12 * Math.abs(s) * e;
+        aMouth = e > 0.5f ? (((int) b) % 2 == 0 ? 3 : 2) : -1;
+        // minden 8. ütemben egy kis pörgés a móka kedvéért
+        int bar = (int) (b / 8);
+        float inBar = b - bar * 8;
+        if (bar % 2 == 1 && inBar >= 6 && inBar < 8 && danceStop < 0) {
+            float q = (inBar - 6) / 2f;
+            aSX = (float) Math.cos(2 * Math.PI * ease(q));
+            if (Math.abs(aSX) < 0.05f) aSX = aSX < 0 ? -0.05f : 0.05f;
+            aY -= (float) Math.sin(q * Math.PI) * 0.12f;
+        }
+    }
+
+    private void drawNotesLoop(Canvas c, long now) {
+        String[] n = {"♪", "♫", "♪", "♬"};
+        int[] cols = {0xFFFFD45A, 0xFF7FE3D6, 0xFFFF8FB8, 0xFFE9DDFF};
+        float e = danceEnv(now);
+        float el = (now - danceStart) / 1000f;
+        for (int i = 0; i < 8; i++) {
+            float q = (el / 1.6f + i / 8f) % 1f;
+            boolean left = i % 2 == 0;
+            float x = (left ? 240 : 800) + (left ? -1 : 1) * q * 90 + (float) Math.sin(q * 8 + i) * 25;
+            float y = 360 - q * 320;
+            fxText.setTextSize(70 + (i % 3) * 14);
+            fxText.setColor(cols[i % 4]);
+            fxText.setAlpha((int) (255 * e * Math.min(1, Math.min(q * 5, (1 - q) * 3))));
+            c.save();
+            c.rotate((float) Math.sin(q * 6 + i) * 15, x, y);
+            c.drawText(n[i % 4], x, y, fxText);
+            c.restore();
         }
     }
 
