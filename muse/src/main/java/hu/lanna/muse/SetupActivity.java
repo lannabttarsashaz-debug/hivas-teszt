@@ -104,12 +104,12 @@ public class SetupActivity extends Activity {
         head("Egyéb");
         button("Muse teljes képernyőn (táncgombbal)", () ->
                 startActivity(new Intent(this, MainActivity.class).putExtra("stage", true)));
-        button("Lebegő Muse most", () -> {
+        button("Muse most a többi app fölött", () -> {
             if (!Settings.canDrawOverlays(this)) { toastText("Előbb add meg a lebegés engedélyét (1. pont)."); return; }
             startForegroundService(new Intent(this, OverlayService.class));
         });
         text("Tipp: a Muse ikont hosszan nyomva is eléred ezt az oldalt és a táncoló Muset. "
-                + "A lebegő Muset hosszan nyomva elbújik.", 12, 0xAAE6DDF7);
+                + "Muset az értesítés „Muse pihen” gombjával lehet elküldeni.", 12, 0xAAE6DDF7);
         if (OverlayService.lastError != null) text(OverlayService.lastError, 12, 0xFFFFB3B3);
 
         setContentView(sv);

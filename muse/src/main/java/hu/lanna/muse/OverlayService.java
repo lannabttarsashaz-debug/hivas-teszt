@@ -5,11 +5,13 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
@@ -18,42 +20,36 @@ import android.os.Looper;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
-import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 
 /**
- * A lebegő Muse: más appok (pl. a ChatGPT) fölött ül.
- * Koppintás: aranyos mozdulat, dupla koppintás: alma, húzás: arrébb teszi,
- * két ujjal csippentés: méret, hosszan nyomva: elbújik.
- * Összecsukott telefonon átköltözik a külső kijelzőre (ha a rendszer engedi).
+ * Teljes képernyős Muse más appok (pl. a ChatGPT hangmódja) fölött, csillagos háttérrel.
+ * Koppintás: aranyos mozdulat, dupla koppintás: alma, gomb: tánc. Elküldeni az értesítésből lehet.
+ * Ha a ChatGPT-t is Muse indította, megvárja, amíg a segítő elindítja a hangmódot,
+ * és csak utána takarja el a képernyőt (különben a segítő nem tudna a gombra koppintani).
  */
 public class OverlayService extends Service {
 
     public static final String ACTION_STOP = "hu.lanna.muse.STOP";
     public static final String ACTION_HIDE_FROM_HELPER = "hu.lanna.muse.HIDE";
-    private boolean hiddenByHelper;
-
-    private final android.content.BroadcastReceiver hideReceiver = new android.content.BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            hiddenByHelper = true;
-            stopSelf();
-        }
-    };
+    public static final String ACTION_VOICE_STARTED = "hu.lanna.muse.VOICE_STARTED";
+    public static final String EXTRA_WAIT = "waitForVoice";
     private static final String CHANNEL = "muse";
+    private static final long MAX_WAIT_MS = 7000;
+
     public static volatile boolean running;
     public static volatile String lastError;
 
     private WindowManager wm;
-    private MuseView view;
+    private FrameLayout root;
+    private MuseView muse;
     private WindowManager.LayoutParams lp;
-    private SharedPreferences prefs;
     private DisplayManager dm;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int displayId = -1;
-    private Context displayCtx;
-    private boolean skipUntilChange;
+    private boolean shown, hiddenByHelper, receiversOn;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -70,28 +66,61 @@ public class OverlayService extends Service {
                 startForeground(1, buildNotification());
             }
         } catch (Throwable e) {
-            lastError = "Muse nem tudott lebegni: " + e.getMessage();
+            lastError = "Muse nem tudott megjelenni: " + e.getMessage();
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (view == null) init();
+        init();
+        if (!shown) {
+            boolean wait = intent != null && intent.getBooleanExtra(EXTRA_WAIT, false);
+            handler.removeCallbacks(showNow);
+            handler.postDelayed(showNow, wait ? MAX_WAIT_MS : 0);
+        }
         return START_NOT_STICKY;
     }
+
+    private final Runnable showNow = this::show;
+
+    private final BroadcastReceiver receiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (ACTION_HIDE_FROM_HELPER.equals(i.getAction())) {
+                hiddenByHelper = true;
+                stopSelf();
+            } else if (ACTION_VOICE_STARTED.equals(i.getAction())) {
+                // a segítő megnyomta a hangmód gombját: kicsit később Muse előjön
+                handler.removeCallbacks(showNow);
+                handler.postDelayed(showNow, 700);
+            }
+        }
+    };
 
     private Notification buildNotification() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Lebegő Muse", NotificationManager.IMPORTANCE_LOW));
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Muse", NotificationManager.IMPORTANCE_LOW));
         }
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, OverlayService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.star_on)
-                .setContentTitle("Muse itt lebeg ✨")
-                .setContentText("Hosszan nyomd meg Muset, vagy koppints a „Muse pihen” gombra, ha elbújna.")
+                .setContentTitle("Muse itt van ✨")
+                .setContentText("Koppints a „Muse pihen” gombra, ha elbújna.")
                 .addAction(new Notification.Action.Builder(null, "Muse pihen", stop).build())
                 .setOngoing(true)
                 .build();
+    }
+
+    private void init() {
+        if (receiversOn) return;
+        receiversOn = true;
+        running = true;
+        dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+        IntentFilter f = new IntentFilter();
+        f.addAction(ACTION_HIDE_FROM_HELPER);
+        f.addAction(ACTION_VOICE_STARTED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);
+        else registerReceiver(receiver, f);
+        dm.registerDisplayListener(displayListener, handler);
     }
 
     // ------------------------------------------------------------ kijelzők
@@ -105,177 +134,110 @@ public class OverlayService extends Service {
         return def;
     }
 
-    private Context contextFor(Display disp) {
-        Context c = createDisplayContext(disp);
-        if (Build.VERSION.SDK_INT >= 30) {
-            c = c.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
-        }
-        return c;
-    }
-
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { recheck(); }
         @Override public void onDisplayRemoved(int id) { recheck(); }
         @Override public void onDisplayChanged(int id) { recheck(); }
     };
 
-    private final Runnable recheckNow = this::moveIfNeeded;
+    private final Runnable recheckNow = () -> {
+        if (!shown) return;
+        Display d = pickDisplay();
+        if (d != null && d.getDisplayId() != displayId) { removeWindow(); attachTo(d); }
+    };
 
     private void recheck() {
         handler.removeCallbacks(recheckNow);
         handler.postDelayed(recheckNow, 350);
     }
 
-    private void moveIfNeeded() {
-        if (view == null) return;
-        Display target = pickDisplay();
-        if (target == null) return;
-        if (skipUntilChange && target.getDisplayId() == displayId) return;
-        skipUntilChange = false;
-        if (target.getDisplayId() == displayId || (view.isAttachedToWindow() && view.getDisplay() != null
-                && view.getDisplay().getDisplayId() == target.getDisplayId())) {
-            displayId = target.getDisplayId();
-            return;
-        }
-        try { wm.removeView(view); } catch (Throwable ignored) { }
-        attachTo(target);
-    }
+    // ------------------------------------------------------------ megjelenítés
 
-    private String posKey() { return displayId == Display.DEFAULT_DISPLAY ? "" : "_" + displayId; }
-
-    private void attachTo(Display disp) {
-        displayId = disp.getDisplayId();
-        displayCtx = contextFor(disp);
-        wm = (WindowManager) displayCtx.getSystemService(Context.WINDOW_SERVICE);
-        view = new MuseView(displayCtx, true); // csillagos lila háttérrel, mint az appban
-        view.setOnTouchListener(touch);
-        final float radius = 26 * displayCtx.getResources().getDisplayMetrics().density;
-        view.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View v, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
-            }
-        });
-        view.setClipToOutline(true);
-        float d = displayCtx.getResources().getDisplayMetrics().density;
-        String k = posKey();
-        lp.x = prefs.getInt("x" + k, (int) (20 * d));
-        lp.y = prefs.getInt("y" + k, (int) (displayId == Display.DEFAULT_DISPLAY ? 120 * d : 10 * d));
-        setSize(prefs.getInt("size" + k, displayId == Display.DEFAULT_DISPLAY ? 170 : 140), false);
-        try {
-            wm.addView(view, lp);
-            if (displayId != Display.DEFAULT_DISPLAY) lastError = null;
-        } catch (Throwable e) {
-            lastError = "A külső kijelzőre (" + displayId + ") nem engedi a rendszer: " + e.getMessage();
-            if (displayId != Display.DEFAULT_DISPLAY) {
-                int failed = displayId;
-                attachTo(dm.getDisplay(Display.DEFAULT_DISPLAY));
-                displayId = failed;
-                skipUntilChange = true;
-            }
-        }
-    }
-
-    // ------------------------------------------------------------ megjelenítés és érintés
-
-    private float downX, downY;
-    private int startX, startY;
-    private boolean moved, scaling;
-    private float sizeDp;
-    private ScaleGestureDetector scaleDet;
-    private View.OnTouchListener touch;
-    private final Runnable longPress = this::stopSelf;
-
-    private void init() {
-        running = true;
-        // a Muse segítő szólhat, hogy Muse bújjon el (pl. letelt a hangmód ideje)
-        android.content.IntentFilter f = new android.content.IntentFilter(ACTION_HIDE_FROM_HELPER);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(hideReceiver, f, Context.RECEIVER_EXPORTED);
-        else registerReceiver(hideReceiver, f);
-        prefs = getSharedPreferences("muse", MODE_PRIVATE);
-        dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
-        lp = new WindowManager.LayoutParams(10, 10,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.START;
-
-        scaleDet = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScale(ScaleGestureDetector det) {
-                setSize(sizeDp * det.getScaleFactor(), true);
-                return true;
-            }
-            @Override public void onScaleEnd(ScaleGestureDetector det) {
-                prefs.edit().putInt("size" + posKey(), Math.round(sizeDp)).apply();
-            }
-        });
-
-        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-        touch = (v, e) -> {
-            scaleDet.onTouchEvent(e);
-            if (e.getPointerCount() > 1 || scaleDet.isInProgress()) {
-                scaling = true;
-                handler.removeCallbacks(longPress);
-                return true;
-            }
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    downX = e.getRawX(); downY = e.getRawY(); startX = lp.x; startY = lp.y;
-                    moved = false; scaling = false;
-                    handler.postDelayed(longPress, 900); // hosszan nyomva elbújik
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    if (scaling) return true;
-                    float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                    if (Math.abs(dx) > slop || Math.abs(dy) > slop) {
-                        moved = true;
-                        handler.removeCallbacks(longPress);
-                    }
-                    if (moved) {
-                        lp.x = startX + (int) dx; lp.y = startY + (int) dy;
-                        wm.updateViewLayout(view, lp);
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    handler.removeCallbacks(longPress);
-                    if (scaling) { scaling = false; return true; }
-                    if (moved) prefs.edit().putInt("x" + posKey(), lp.x).putInt("y" + posKey(), lp.y).apply();
-                    else if (e.getActionMasked() == MotionEvent.ACTION_UP) view.tap();
-                    return true;
-            }
-            return false;
-        };
-        dm.registerDisplayListener(displayListener, handler);
+    private void show() {
+        if (shown) return;
+        shown = true;
         attachTo(pickDisplay());
     }
 
-    /** Lebegő méret dp-ben: 80-tól a képernyő méretéig. */
-    private void setSize(float dp, boolean update) {
-        Context c = displayCtx != null ? displayCtx : this;
-        float d = c.getResources().getDisplayMetrics().density;
-        float max = Math.max(c.getResources().getDisplayMetrics().widthPixels,
-                c.getResources().getDisplayMetrics().heightPixels) / d;
-        sizeDp = Math.max(80, Math.min(max, dp));
-        lp.width = (int) (sizeDp * d);
-        lp.height = (int) (sizeDp * d);
-        if (update && view != null) {
-            try { wm.updateViewLayout(view, lp); } catch (Throwable ignored) { }
+    private void attachTo(Display disp) {
+        displayId = disp.getDisplayId();
+        Context ctx = createDisplayContext(disp);
+        if (Build.VERSION.SDK_INT >= 30) {
+            ctx = ctx.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
         }
+        wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+        final float dp = ctx.getResources().getDisplayMetrics().density;
+
+        root = new FrameLayout(ctx);
+        final MuseView m = new MuseView(ctx, true);
+        muse = m;
+        root.addView(m, new FrameLayout.LayoutParams(-1, -1));
+
+        // koppintás: aranyos mozdulat (hosszú nyomásra nem bújik el, hogy a gyerek ne zárja be véletlenül)
+        m.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && m.hitsDragon(e.getX(), e.getY())) m.tap();
+            return true;
+        });
+
+        // táncgomb, ugyanúgy, mint az appban
+        final TextView dance = new TextView(ctx);
+        dance.setGravity(Gravity.CENTER);
+        dance.setTextSize(30);
+        dance.setTextColor(0xFFFFF4D6);
+        styleDance(dance, false, dp);
+        dance.setOnClickListener(v -> styleDance(dance, m.toggleDance(), dp));
+        int size = (int) (72 * dp);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        blp.bottomMargin = (int) (36 * dp);
+        root.addView(dance, blp);
+
+        lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        if (Build.VERSION.SDK_INT >= 28) {
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        try {
+            wm.addView(root, lp);
+            lastError = null;
+        } catch (Throwable e) {
+            lastError = "Ezen a kijelzőn (" + displayId + ") nem engedi a rendszer: " + e.getMessage();
+            if (displayId != Display.DEFAULT_DISPLAY) attachTo(dm.getDisplay(Display.DEFAULT_DISPLAY));
+        }
+    }
+
+    private static void styleDance(TextView b, boolean on, float dp) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(on ? 0xFFD8A53A : 0x553D2A6B);
+        bg.setStroke((int) (2 * dp), on ? 0xFFFFE9A8 : 0x99D8B76A);
+        b.setBackground(bg);
+        b.setText(on ? "♫" : "♪");
+    }
+
+    private void removeWindow() {
+        if (root != null && wm != null) {
+            try { wm.removeView(root); } catch (Throwable ignored) { }
+        }
+        root = null;
+        muse = null;
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        try { unregisterReceiver(hideReceiver); } catch (Throwable ignored) { }
+        if (receiversOn) {
+            try { unregisterReceiver(receiver); } catch (Throwable ignored) { }
+            dm.unregisterDisplayListener(displayListener);
+        }
+        removeWindow();
         // ha Muse elbújik, a segítő leállíthatja a ChatGPT hangmódját (ha ez be van kapcsolva nála)
         if (!hiddenByHelper) {
             sendBroadcast(new Intent("hu.lanna.muse.STOP_VOICE").setPackage(ChatGpt.HELPER_PKG));
         }
-        if (dm != null) dm.unregisterDisplayListener(displayListener);
-        if (view != null && wm != null) {
-            try { wm.removeView(view); } catch (Throwable ignored) { }
-        }
-        view = null;
         running = false;
         super.onDestroy();
     }

@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
         // --- hangmód leállítása
         add(box, "Hangmód leállítása", 19, 0xFFF3D98B);
         boolean stop = Beallitas.stopWithMuse(this);
-        add(box, stop ? "Ha Muset elküldöd (hosszan nyomva vagy a „Muse pihen” gombbal), a ChatGPT hangmódja is leáll. ✓"
+        add(box, stop ? "Ha Muset elküldöd (az értesítés „Muse pihen” gombjával), a ChatGPT hangmódja is leáll. ✓"
                 : "Muse elküldésekor a hangmód tovább megy.", 14, stop ? 0xFF8CE99A : 0xFFE6DDF7);
         box.addView(button(stop ? "Ezt kikapcsolom" : "Ezt bekapcsolom", () -> {
             Beallitas.setStopWithMuse(this, !stop); recreate(); }));

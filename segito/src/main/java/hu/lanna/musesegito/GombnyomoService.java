@@ -111,6 +111,8 @@ public class GombnyomoService extends AccessibilityService {
         }
         tap(x, y);
         done();
+        // szólunk Musenak, hogy most már előjöhet teljes képernyőn
+        sendBroadcast(new Intent("hu.lanna.muse.VOICE_STARTED").setPackage("hu.lanna.muse"));
         // hangmód elindult: ha van időkorlát, beállítjuk
         voiceSession = true;
         timer.removeCallbacksAndMessages(null);
@@ -143,7 +145,16 @@ public class GombnyomoService extends AccessibilityService {
         timer.removeCallbacksAndMessages(null);
         if (!voiceSession) { Naplo.add(this, "Nincs általunk indított hangmód, nem nyúlok semmihez"); return; }
         voiceSession = false;
-        if (alsoHideMuse) sendBroadcast(new Intent("hu.lanna.muse.HIDE").setPackage("hu.lanna.muse"));
+        if (alsoHideMuse) {
+            // előbb Muse elbújik, hogy a koppintás a ChatGPT-hez érjen, ne Muséhoz
+            sendBroadcast(new Intent("hu.lanna.muse.HIDE").setPackage("hu.lanna.muse"));
+            h.postDelayed(this::pressEnd, 900);
+        } else {
+            pressEnd();
+        }
+    }
+
+    private void pressEnd() {
         AccessibilityNodeInfo root = chatGptRoot();
         if (root == null) { Naplo.add(this, "A ChatGPT nincs a képernyőn, nem nyomok semmit"); return; }
         AccessibilityNodeInfo end = findEndButton(root);

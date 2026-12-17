@@ -71,7 +71,9 @@ public class MainActivity extends Activity {
             finish();
             return true;
         }
-        startForegroundService(new android.content.Intent(this, OverlayService.class));
+        boolean helper = ChatGpt.helperInstalled(this) && "launch".equals(prefs.getString("way", "launch"));
+        startForegroundService(new android.content.Intent(this, OverlayService.class)
+                .putExtra(OverlayService.EXTRA_WAIT, helper)); // megvárja, míg a segítő elindítja a hangmódot
         ChatGpt.startSaved(this);
         finish();
         return true;
