@@ -91,9 +91,21 @@ public class ChatGpt {
     public static boolean startSaved(Context c) {
         String id = c.getSharedPreferences("muse", Context.MODE_PRIVATE).getString("way", null);
         List<Way> ws = ways(c);
-        for (Way w : ws) if (w.id.equals(id) && start(c, w)) return true;
-        for (Way w : ws) if (w.id.equals("launch")) return start(c, w);
+        for (Way w : ws) if (w.id.equals(id) && !id.equals("launch") && start(c, w)) return true;
+        for (Way w : ws) if (w.id.equals("launch") && start(c, w)) { askHelperToPress(c); return true; }
         return false;
+    }
+
+    public static final String HELPER_PKG = "hu.lanna.musesegito";
+
+    public static boolean helperInstalled(Context c) {
+        try { c.getPackageManager().getPackageInfo(HELPER_PKG, 0); return true; }
+        catch (Exception e) { return false; }
+    }
+
+    /** Szól a Muse segítőnek (ha telepítve van), hogy nyomja meg a ChatGPT hangmód gombját. */
+    public static void askHelperToPress(Context c) {
+        c.sendBroadcast(new Intent("hu.lanna.muse.PRESS_VOICE").setPackage(HELPER_PKG));
     }
 
     private static String simple(String cls) {

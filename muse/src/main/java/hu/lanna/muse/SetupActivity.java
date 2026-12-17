@@ -86,6 +86,11 @@ public class SetupActivity extends Activity {
             }
         }
 
+        text(ChatGpt.helperInstalled(this)
+                ? "Muse segítő telepítve ✓ – sima megnyitásnál ő nyomja meg a hangmód gombját (ha be van kapcsolva a Kisegítő lehetőségeknél)."
+                : "Ha csak a sima megnyitás működik: a Muse segítő appot telepítve ő nyomja meg helyetted a hangmód gombját.",
+                13, ChatGpt.helperInstalled(this) ? 0xFF8CE99A : 0xFFE6DDF7);
+
         // 3. bekapcsolás
         head("3. Megnyitáskor");
         boolean auto = prefs.getBoolean("autoStart", false);

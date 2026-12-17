@@ -9,6 +9,7 @@
     <!-- hogy Muse lássa a ChatGPT appot és az indítási lehetőségeit -->
     <queries>
         <package android:name="com.openai.chatgpt" />
+        <package android:name="hu.lanna.musesegito" />
         <intent><action android:name="android.intent.action.ASSIST" /></intent>
         <intent><action android:name="android.intent.action.VOICE_COMMAND" /></intent>
     </queries>
