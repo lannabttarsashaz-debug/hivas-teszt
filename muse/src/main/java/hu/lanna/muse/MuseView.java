@@ -137,7 +137,7 @@ public class MuseView extends View {
     public boolean toggleDance() {
         long now = SystemClock.uptimeMillis();
         lastActivity = now;
-        if (!dancing) {
+        if (!dancing || danceStop > 0) { // ki van kapcsolva, vagy épp most állt le
             dancing = true;
             danceStart = now;
             danceStop = -1;
