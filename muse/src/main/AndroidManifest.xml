@@ -40,6 +40,16 @@
             android:exported="true"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <receiver
+            android:name=".MuseWidget"
+            android:exported="false"
+            android:label="Muse">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/muse_widget_info" />
+        </receiver>
+
         <service
             android:name=".OverlayService"
             android:exported="false"
