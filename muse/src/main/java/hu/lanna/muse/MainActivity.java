@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
 
         muse.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                if (muse.hitsDragon(e.getX(), e.getY())) muse.jump();
+                if (muse.hitsDragon(e.getX(), e.getY())) muse.tap();
                 else togglePanel();
             }
             return true;

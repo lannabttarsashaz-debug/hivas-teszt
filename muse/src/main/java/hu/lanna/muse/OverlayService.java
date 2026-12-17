@@ -100,7 +100,7 @@ public class OverlayService extends Service {
                     return true;
                 case MotionEvent.ACTION_UP:
                     if (moved) prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
-                    else view.jump();
+                    else view.tap();
                     return true;
             }
             return false;
