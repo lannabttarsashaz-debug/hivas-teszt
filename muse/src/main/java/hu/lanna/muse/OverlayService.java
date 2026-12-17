@@ -104,7 +104,7 @@ public class OverlayService extends Service {
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.star_on)
                 .setContentTitle("Muse itt van ✨")
-                .setContentText("Koppints a „Muse pihen” gombra, ha elbújna.")
+                .setContentText("Kilépés: a jobb felső ✕-et tartsd nyomva 3 mp-ig, vagy koppints ide: „Muse pihen”.")
                 .addAction(new Notification.Action.Builder(null, "Muse pihen", stop).build())
                 .setOngoing(true)
                 .build();
@@ -190,6 +190,48 @@ public class OverlayService extends Service {
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         blp.bottomMargin = (int) (36 * dp);
         root.addView(dance, blp);
+
+        // kilépés: a jobb felső ✕-et 3 másodpercig nyomva kell tartani (3-2-1), így a gyerek nem zárja be véletlenül
+        final TextView exit = new TextView(ctx);
+        exit.setGravity(Gravity.CENTER);
+        exit.setTextSize(20);
+        exit.setTextColor(0xCCFFF4D6);
+        exit.setText("✕");
+        GradientDrawable xb = new GradientDrawable();
+        xb.setShape(GradientDrawable.OVAL);
+        xb.setColor(0x443D2A6B);
+        xb.setStroke((int) (1.5f * dp), 0x77D8B76A);
+        exit.setBackground(xb);
+        final int[] count = {3};
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            count[0]--;
+            if (count[0] <= 0) { stopSelf(); return; }
+            exit.setText(String.valueOf(count[0]));
+            handler.postDelayed(tick[0], 1000);
+        };
+        exit.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    count[0] = 3;
+                    exit.setText("3");
+                    exit.setTextColor(0xFFFFE9A8);
+                    handler.postDelayed(tick[0], 1000);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    handler.removeCallbacks(tick[0]);
+                    exit.setText("✕");
+                    exit.setTextColor(0xCCFFF4D6);
+                    return true;
+            }
+            return true;
+        });
+        int xs = (int) (48 * dp);
+        FrameLayout.LayoutParams xlp = new FrameLayout.LayoutParams(xs, xs, Gravity.TOP | Gravity.END);
+        xlp.topMargin = (int) (40 * dp);
+        xlp.rightMargin = (int) (16 * dp);
+        root.addView(exit, xlp);
 
         lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
