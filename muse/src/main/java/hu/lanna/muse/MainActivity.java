@@ -17,6 +17,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (route()) return;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (android.os.Build.VERSION.SDK_INT >= 28) { // a csillagos ég a kamera melletti sávba is kerüljön
             WindowManager.LayoutParams a = getWindow().getAttributes();
@@ -50,6 +51,31 @@ public class MainActivity extends Activity {
     }
 
     private TextView danceBtn;
+
+    /**
+     * Megnyitáskor: ha be van kapcsolva, Muse lebegni kezd, mögötte indul a ChatGPT hangmódja.
+     * Első indításkor a beállítások jönnek. Igaz, ha ez az ablak bezárult.
+     */
+    private boolean route() {
+        if (getIntent().getBooleanExtra("stage", false)) return false;
+        android.content.SharedPreferences prefs = getSharedPreferences("muse", MODE_PRIVATE);
+        if (!prefs.getBoolean("setupSeen", false)) {
+            prefs.edit().putBoolean("setupSeen", true).apply();
+            startActivity(new android.content.Intent(this, SetupActivity.class));
+            finish();
+            return true;
+        }
+        if (!prefs.getBoolean("autoStart", false)) return false;
+        if (!android.provider.Settings.canDrawOverlays(this) || !ChatGpt.installed(this)) {
+            startActivity(new android.content.Intent(this, SetupActivity.class));
+            finish();
+            return true;
+        }
+        startForegroundService(new android.content.Intent(this, OverlayService.class));
+        ChatGpt.startSaved(this);
+        finish();
+        return true;
+    }
 
     private void styleDance(boolean on) {
         float dp = getResources().getDisplayMetrics().density;

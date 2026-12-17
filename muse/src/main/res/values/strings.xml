@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_setup">Beállítások</string>
+    <string name="sc_dance">Táncoló Muse</string>
+    <string name="sc_float">Lebegő Muse</string>
+</resources>
