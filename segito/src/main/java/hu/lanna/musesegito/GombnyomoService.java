@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 /**
  * Megnyomja a ChatGPT hangmód gombját (jobb felső sarok), de csak akkor,
@@ -31,20 +32,20 @@ public class GombnyomoService extends AccessibilityService {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             requestedAt = System.currentTimeMillis();
-            h.removeCallbacks(fallback);
-            h.postDelayed(tryNow, 1200);
-            h.postDelayed(fallback, 3500);
+            Naplo.add(GombnyomoService.this, "Muse kérte a gombnyomást");
+            h.removeCallbacksAndMessages(null);
+            h.postDelayed(() -> attempt(false), 1500);
+            h.postDelayed(() -> attempt(false), 2600);
+            h.postDelayed(() -> attempt(true), 4000);
         }
     };
-
-    private final Runnable tryNow = () -> attempt(false);
-    private final Runnable fallback = () -> attempt(true);
 
     @Override
     protected void onServiceConnected() {
         IntentFilter f = new IntentFilter(ACTION_PRESS);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);
         else registerReceiver(receiver, f);
+        Naplo.add(this, "Segítő elindult");
     }
 
     private boolean pending() {
@@ -52,31 +53,57 @@ public class GombnyomoService extends AccessibilityService {
     }
 
     @Override
-    public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (!pending() || e.getPackageName() == null || !CHATGPT.contentEquals(e.getPackageName())) return;
-        h.removeCallbacks(tryNow);
-        h.postDelayed(tryNow, 400); // várunk, hogy a képernyő felépüljön
+    public void onAccessibilityEvent(AccessibilityEvent e) { /* az időzített próbák intézik */ }
+
+    /** Megkeresi a ChatGPT ablakát (akkor is, ha nem az az aktív). */
+    private AccessibilityNodeInfo chatGptRoot() {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null && r.getPackageName() != null && CHATGPT.contentEquals(r.getPackageName())) return r;
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                AccessibilityNodeInfo x = w.getRoot();
+                if (x != null && x.getPackageName() != null && CHATGPT.contentEquals(x.getPackageName())) return x;
+            }
+        } catch (Throwable ignored) { }
+        return null;
     }
 
-    private void attempt(boolean allowTapFallback) {
+    private void attempt(boolean last) {
         if (!pending()) return;
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || root.getPackageName() == null || !CHATGPT.contentEquals(root.getPackageName())) return;
-        AccessibilityNodeInfo btn = findVoiceButton(root);
-        if (btn != null && btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            done();
+        AccessibilityNodeInfo root = chatGptRoot();
+        if (root == null) {
+            Naplo.add(this, "Még nem látom a ChatGPT ablakát" + (last ? " – feladom" : ""));
+            if (last) done();
             return;
         }
-        if (allowTapFallback) {
-            // ha nem találtuk név szerint: koppintás a jobb felső sarokba, ahol a gomb van
-            DisplayMetrics dm = getResources().getDisplayMetrics();
-            float x = dm.widthPixels * 0.877f, y = dm.heightPixels * 0.083f;
-            Path p = new Path();
-            p.moveTo(x, y);
-            dispatchGesture(new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(p, 0, 60)).build(), null, null);
-            done();
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        AccessibilityNodeInfo btn = findVoiceButton(root);
+        float x, y;
+        if (btn != null) {
+            Rect r = new Rect();
+            btn.getBoundsInScreen(r);
+            x = r.exactCenterX(); y = r.exactCenterY();
+            Naplo.add(this, "Gomb megvan: „" + btn.getContentDescription() + "” " + r.toShortString());
+        } else if (last) {
+            x = dm.widthPixels * 0.877f; y = dm.heightPixels * 0.083f;
+            Naplo.add(this, "Gombot nem találtam, a jobb felső sarokba koppintok");
+        } else {
+            Naplo.add(this, "Gombot még nem találtam");
+            return;
         }
+        tap(x, y);
+        done();
+    }
+
+    private void tap(float x, float y) {
+        Path p = new Path();
+        p.moveTo(x, y);
+        boolean ok = dispatchGesture(new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(p, 0, 80)).build(), new GestureResultCallback() {
+            @Override public void onCompleted(GestureDescription g) { Naplo.add(GombnyomoService.this, "Koppintás kész ✓"); }
+            @Override public void onCancelled(GestureDescription g) { Naplo.add(GombnyomoService.this, "A rendszer megszakította a koppintást"); }
+        }, null);
+        if (!ok) Naplo.add(this, "A koppintást nem engedte a rendszer");
     }
 
     private void done() {
@@ -84,12 +111,11 @@ public class GombnyomoService extends AccessibilityService {
         h.removeCallbacksAndMessages(null);
     }
 
-    /** Először név alapján keres, aztán a jobb felső sarokban lévő gombot veszi. */
+    /** A képernyő felső sávjában a legjobboldalibb gomb (ott van a hangmód), vagy név szerint. */
     private AccessibilityNodeInfo findVoiceButton(AccessibilityNodeInfo root) {
-        String[] words = {"voice", "hang", "beszél", "beszel", "audio"};
+        DisplayMetrics dm = getResources().getDisplayMetrics();
         AccessibilityNodeInfo byName = null, topRight = null;
         int bestX = -1;
-        DisplayMetrics dm = getResources().getDisplayMetrics();
         java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
         q.add(root);
         Rect r = new Rect();
@@ -97,12 +123,12 @@ public class GombnyomoService extends AccessibilityService {
             AccessibilityNodeInfo n = q.poll();
             if (n == null) continue;
             for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
-            if (!n.isClickable() || !n.isVisibleToUser()) continue;
-            String desc = (String.valueOf(n.getContentDescription()) + " " + n.getViewIdResourceName()).toLowerCase();
-            boolean mic = desc.contains("dikt") || desc.contains("mikrofon") || desc.contains("microphone") || desc.contains("dictat");
+            if (!n.isVisibleToUser()) continue;
             n.getBoundsInScreen(r);
-            if (!mic) for (String w : words) if (desc.contains(w)) { byName = n; break; }
-            if (r.top < dm.heightPixels * 0.15f && r.centerX() > dm.widthPixels * 0.7f && r.centerX() > bestX) {
+            if (r.top > dm.heightPixels * 0.18f || r.width() > dm.widthPixels * 0.5f) continue; // csak a felső sáv kis gombjai
+            String desc = String.valueOf(n.getContentDescription()).toLowerCase();
+            if (desc.contains("voice") || desc.contains("hangmód") || desc.contains("hang mód")) byName = n;
+            if ((n.isClickable() || n.getContentDescription() != null) && r.centerX() > dm.widthPixels * 0.65f && r.centerX() > bestX) {
                 bestX = r.centerX();
                 topRight = n;
             }

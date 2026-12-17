@@ -41,7 +41,12 @@ public class MainActivity extends Activity {
             b.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
             box.addView(b);
         }
-        setContentView(box);
+        add(box, "Napló (legfrissebb felül):", 15, 0xFFF3D98B);
+        add(box, Naplo.get(this), 12, 0xFFE6DDF7);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setBackgroundColor(0xFF261C4F);
+        sv.addView(box);
+        setContentView(sv);
     }
 
     private boolean enabled() {
