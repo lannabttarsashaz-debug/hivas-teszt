@@ -72,14 +72,17 @@ public class OverlayService extends Service {
         }
         init();
         if (!shown) {
-            boolean wait = intent != null && intent.getBooleanExtra(EXTRA_WAIT, false);
-            handler.removeCallbacks(showNow);
-            handler.postDelayed(showNow, wait ? MAX_WAIT_MS : 0);
+            // ha a segítő még megnyomja a hangmód gombját, Muse lyukkal jön elő a jobb felső sarokban
+            hole = intent != null && intent.getBooleanExtra(EXTRA_WAIT, false);
+            show();
+            if (hole) handler.postDelayed(closeHole, MAX_WAIT_MS);
         }
         return START_NOT_STICKY;
     }
 
-    private final Runnable showNow = this::show;
+    private boolean hole;          // most van-e lyuk a jobb felső sarokban
+    private android.view.View holeFiller; // a lyuktól balra eső felső sáv (csak ég)
+    private final Runnable closeHole = this::closeHole;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
@@ -87,9 +90,9 @@ public class OverlayService extends Service {
                 hiddenByHelper = true;
                 stopSelf();
             } else if (ACTION_VOICE_STARTED.equals(i.getAction())) {
-                // a segítő megnyomta a hangmód gombját: kicsit később Muse előjön
-                handler.removeCallbacks(showNow);
-                handler.postDelayed(showNow, 700);
+                // a segítő megnyomta a hangmód gombját: kicsit később bezárjuk a lyukat
+                handler.removeCallbacks(closeHole);
+                handler.postDelayed(closeHole, 600);
             }
         }
     };
@@ -225,6 +228,7 @@ public class OverlayService extends Service {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         try {
+            if (hole && displayId == Display.DEFAULT_DISPLAY) openHole(ctx, lp);
             wm.addView(root, lp);
             lastError = null;
         } catch (Throwable e) {
@@ -242,7 +246,68 @@ public class OverlayService extends Service {
         b.setText(on ? "♫" : "♪");
     }
 
+    // ------------------------------------------------------------ lyuk a hangmód gombjának
+
+    /** A képernyő mérete pixelben (a rendszersávokkal együtt). */
+    private android.graphics.Point screenSize(Context ctx) {
+        android.util.DisplayMetrics dmx = new android.util.DisplayMetrics();
+        //noinspection deprecation
+        ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dmx);
+        return new android.graphics.Point(dmx.widthPixels, dmx.heightPixels);
+    }
+
+    /**
+     * Két ablak: a fő ablak a lyuk alatt kezdődik, egy keskeny sáv pedig a lyuktól balra
+     * tölti ki a tetejét. A lyukban a ChatGPT gombja látszik, és oda a segítő koppintása átmegy.
+     */
+    private void openHole(Context ctx, WindowManager.LayoutParams main) {
+        android.graphics.Point sz = screenSize(ctx);
+        int holeLeft = (int) (sz.x * 0.78f);
+        int holeBottom = (int) (sz.y * 0.14f);
+        main.height = sz.y - holeBottom;
+        main.width = sz.x;
+        main.y = holeBottom;
+        main.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        muse.setVirtual(sz.x, sz.y, 0, holeBottom);
+
+        MuseView strip = new MuseView(ctx, true);
+        strip.setVirtual(sz.x, sz.y, 0, 0);
+        holeFiller = strip;
+        WindowManager.LayoutParams sl = new WindowManager.LayoutParams(holeLeft, holeBottom,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        sl.gravity = Gravity.TOP | Gravity.START;
+        sl.x = 0; sl.y = 0;
+        if (Build.VERSION.SDK_INT >= 28) {
+            sl.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        try { wm.addView(strip, sl); } catch (Throwable ignored) { holeFiller = null; }
+    }
+
+    /** A hangmód elindult: Muse kitölti az egész képernyőt. */
+    private void closeHole() {
+        if (!hole) return;
+        hole = false;
+        if (holeFiller != null && wm != null) {
+            try { wm.removeView(holeFiller); } catch (Throwable ignored) { }
+        }
+        holeFiller = null;
+        if (root != null && lp != null && muse != null) {
+            lp.y = 0;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+            muse.setVirtual(0, 0, 0, 0);
+            try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) { }
+        }
+    }
+
     private void removeWindow() {
+        if (holeFiller != null && wm != null) {
+            try { wm.removeView(holeFiller); } catch (Throwable ignored) { }
+            holeFiller = null;
+        }
         if (root != null && wm != null) {
             try { wm.removeView(root); } catch (Throwable ignored) { }
         }

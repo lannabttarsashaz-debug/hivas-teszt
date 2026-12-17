@@ -206,7 +206,22 @@ public class MuseView extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
-        if (stage) bgPaint.setShader(new LinearGradient(0, 0, 0, h, 0xFF1D1640, 0xFF3D2A6B, Shader.TileMode.CLAMP));
+        updateShader();
+    }
+
+    // „Virtuális” teljes képernyő: ha az ablak csak a képernyő egy része (pl. lyuk van a sarokban),
+    // a sárkány és az ég ugyanott rajzolódik, mintha az egész képernyőn lenne.
+    private int virtW, virtH, offX, offY;
+
+    public void setVirtual(int vw, int vh, int ox, int oy) {
+        virtW = vw; virtH = vh; offX = ox; offY = oy;
+        updateShader();
+        invalidate();
+    }
+
+    private void updateShader() {
+        int h = virtH > 0 ? virtH : getHeight();
+        if (stage && h > 0) bgPaint.setShader(new LinearGradient(0, 0, 0, h, 0xFF1D1640, 0xFF3D2A6B, Shader.TileMode.CLAMP));
     }
 
     private float zoom = 1f;
@@ -230,7 +245,9 @@ public class MuseView extends View {
     protected void onDraw(Canvas c) {
         long now = SystemClock.uptimeMillis();
         float t = (now - start) / 1000f;
-        int w = getWidth(), h = getHeight();
+        int w = virtW > 0 ? virtW : getWidth(), h = virtH > 0 ? virtH : getHeight();
+        c.save();
+        c.translate(-offX, -offY);
 
         // --- viselkedés
         if (poseUntil > 0 && now >= poseUntil) {
@@ -326,6 +343,7 @@ public class MuseView extends View {
 
         if (act == A_SNOW) drawSnow(c, p, t, w, h);
 
+        c.restore();
         postInvalidateOnAnimation();
     }
 
@@ -722,9 +740,11 @@ public class MuseView extends View {
 
     /** Igaz, ha a pont a sárkány körülbelüli területére esik. */
     public boolean hitsDragon(float x, float y) {
-        float s = scale(getWidth(), getHeight());
+        int w = virtW > 0 ? virtW : getWidth(), h = virtH > 0 ? virtH : getHeight();
+        x += offX; y += offY;
+        float s = scale(w, h);
         float dw = CW * s, dh = CH * s;
-        float left = (getWidth() - dw) / 2f, top = (getHeight() - dh) / 2f;
+        float left = (w - dw) / 2f, top = (h - dh) / 2f;
         return x > left && x < left + dw && y > top && y < top + dh;
     }
 }
