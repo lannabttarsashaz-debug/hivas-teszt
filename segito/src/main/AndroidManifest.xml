@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- hogy a segítő szólni tudjon a Musenak (elbújás időkorlátnál) -->
+    <queries>
+        <package android:name="hu.lanna.muse" />
+    </queries>
+
     <application
         android:label="Muse segítő"
         android:icon="@mipmap/ic_launcher"

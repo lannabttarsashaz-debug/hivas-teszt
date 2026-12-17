@@ -29,6 +29,21 @@ public class GombnyomoService extends AccessibilityService {
     private long requestedAt;
     private final Handler h = new Handler(Looper.getMainLooper());
 
+    public static final String ACTION_STOP_VOICE = "hu.lanna.muse.STOP_VOICE";
+    private boolean voiceSession;   // mi indítottuk a hangmódot, és még nem állítottuk le
+    private final Handler timer = new Handler(Looper.getMainLooper());
+
+    private final BroadcastReceiver stopReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (!Beallitas.stopWithMuse(GombnyomoService.this)) {
+                Naplo.add(GombnyomoService.this, "Muse elbújt (a hangmód leállítása ki van kapcsolva)");
+                return;
+            }
+            Naplo.add(GombnyomoService.this, "Muse elbújt → hangmód leállítása");
+            stopVoice(false);
+        }
+    };
+
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             requestedAt = System.currentTimeMillis();
@@ -45,6 +60,9 @@ public class GombnyomoService extends AccessibilityService {
         IntentFilter f = new IntentFilter(ACTION_PRESS);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);
         else registerReceiver(receiver, f);
+        IntentFilter f2 = new IntentFilter(ACTION_STOP_VOICE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(stopReceiver, f2, Context.RECEIVER_EXPORTED);
+        else registerReceiver(stopReceiver, f2);
         Naplo.add(this, "Segítő elindult");
     }
 
@@ -93,6 +111,17 @@ public class GombnyomoService extends AccessibilityService {
         }
         tap(x, y);
         done();
+        // hangmód elindult: ha van időkorlát, beállítjuk
+        voiceSession = true;
+        timer.removeCallbacksAndMessages(null);
+        int min = Beallitas.limitMinutes(this);
+        if (min > 0) {
+            Naplo.add(this, "Időkorlát: " + min + " perc múlva leáll");
+            timer.postDelayed(() -> {
+                Naplo.add(this, "Letelt az idő → hangmód leállítása");
+                stopVoice(true);
+            }, min * 60_000L);
+        }
     }
 
     private void tap(float x, float y) {
@@ -104,6 +133,45 @@ public class GombnyomoService extends AccessibilityService {
             @Override public void onCancelled(GestureDescription g) { Naplo.add(GombnyomoService.this, "A rendszer megszakította a koppintást"); }
         }, null);
         if (!ok) Naplo.add(this, "A koppintást nem engedte a rendszer");
+    }
+
+    /**
+     * Leállítja a ChatGPT hangmódját: megkeresi a befejező (X) gombot és rákoppint;
+     * ha nem találja, a „Vissza” gombot nyomja meg. Csak akkor, ha mi indítottuk a hangmódot.
+     */
+    private void stopVoice(boolean alsoHideMuse) {
+        timer.removeCallbacksAndMessages(null);
+        if (!voiceSession) { Naplo.add(this, "Nincs általunk indított hangmód, nem nyúlok semmihez"); return; }
+        voiceSession = false;
+        if (alsoHideMuse) sendBroadcast(new Intent("hu.lanna.muse.HIDE").setPackage("hu.lanna.muse"));
+        AccessibilityNodeInfo root = chatGptRoot();
+        if (root == null) { Naplo.add(this, "A ChatGPT nincs a képernyőn, nem nyomok semmit"); return; }
+        AccessibilityNodeInfo end = findEndButton(root);
+        if (end != null) {
+            Rect r = new Rect();
+            end.getBoundsInScreen(r);
+            Naplo.add(this, "Befejező gomb: „" + end.getContentDescription() + "” " + r.toShortString());
+            tap(r.exactCenterX(), r.exactCenterY());
+        } else {
+            Naplo.add(this, "Befejező gombot nem találtam → Vissza gomb");
+            performGlobalAction(GLOBAL_ACTION_BACK);
+        }
+    }
+
+    private AccessibilityNodeInfo findEndButton(AccessibilityNodeInfo root) {
+        String[] words = {"befejez", "bezár", "leállít", "kilép", "vége", "end", "close", "exit", "stop", "hang up"};
+        java.util.ArrayDeque<AccessibilityNodeInfo> q = new java.util.ArrayDeque<>();
+        q.add(root);
+        while (!q.isEmpty()) {
+            AccessibilityNodeInfo n = q.poll();
+            if (n == null) continue;
+            for (int i = 0; i < n.getChildCount(); i++) q.add(n.getChild(i));
+            if (!n.isVisibleToUser() || n.getContentDescription() == null) continue;
+            String d = n.getContentDescription().toString().toLowerCase();
+            if (d.contains("némít") || d.contains("mute")) continue;
+            for (String w : words) if (d.contains(w)) return n;
+        }
+        return null;
     }
 
     private void done() {
@@ -141,6 +209,8 @@ public class GombnyomoService extends AccessibilityService {
     @Override
     public void onDestroy() {
         try { unregisterReceiver(receiver); } catch (Throwable ignored) { }
+        try { unregisterReceiver(stopReceiver); } catch (Throwable ignored) { }
+        timer.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 }

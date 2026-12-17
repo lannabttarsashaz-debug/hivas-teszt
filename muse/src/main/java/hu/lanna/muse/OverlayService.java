@@ -32,6 +32,15 @@ import android.view.WindowManager;
 public class OverlayService extends Service {
 
     public static final String ACTION_STOP = "hu.lanna.muse.STOP";
+    public static final String ACTION_HIDE_FROM_HELPER = "hu.lanna.muse.HIDE";
+    private boolean hiddenByHelper;
+
+    private final android.content.BroadcastReceiver hideReceiver = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            hiddenByHelper = true;
+            stopSelf();
+        }
+    };
     private static final String CHANNEL = "muse";
     public static volatile boolean running;
     public static volatile String lastError;
@@ -138,8 +147,15 @@ public class OverlayService extends Service {
         displayId = disp.getDisplayId();
         displayCtx = contextFor(disp);
         wm = (WindowManager) displayCtx.getSystemService(Context.WINDOW_SERVICE);
-        view = new MuseView(displayCtx, false);
+        view = new MuseView(displayCtx, true); // csillagos lila háttérrel, mint az appban
         view.setOnTouchListener(touch);
+        final float radius = 26 * displayCtx.getResources().getDisplayMetrics().density;
+        view.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+            }
+        });
+        view.setClipToOutline(true);
         float d = displayCtx.getResources().getDisplayMetrics().density;
         String k = posKey();
         lp.x = prefs.getInt("x" + k, (int) (20 * d));
@@ -171,6 +187,10 @@ public class OverlayService extends Service {
 
     private void init() {
         running = true;
+        // a Muse segítő szólhat, hogy Muse bújjon el (pl. letelt a hangmód ideje)
+        android.content.IntentFilter f = new android.content.IntentFilter(ACTION_HIDE_FROM_HELPER);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(hideReceiver, f, Context.RECEIVER_EXPORTED);
+        else registerReceiver(hideReceiver, f);
         prefs = getSharedPreferences("muse", MODE_PRIVATE);
         dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         lp = new WindowManager.LayoutParams(10, 10,
@@ -246,6 +266,11 @@ public class OverlayService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(hideReceiver); } catch (Throwable ignored) { }
+        // ha Muse elbújik, a segítő leállíthatja a ChatGPT hangmódját (ha ez be van kapcsolva nála)
+        if (!hiddenByHelper) {
+            sendBroadcast(new Intent("hu.lanna.muse.STOP_VOICE").setPackage(ChatGpt.HELPER_PKG));
+        }
         if (dm != null) dm.unregisterDisplayListener(displayListener);
         if (view != null && wm != null) {
             try { wm.removeView(view); } catch (Throwable ignored) { }
