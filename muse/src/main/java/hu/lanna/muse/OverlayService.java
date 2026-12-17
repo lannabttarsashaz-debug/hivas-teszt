@@ -10,6 +10,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Display;
 import android.os.Build;
 import android.os.IBinder;
 import android.view.Gravity;
@@ -69,10 +73,90 @@ public class OverlayService extends Service {
         }
     }
 
+    // --- melyik kijelzőn legyen: összecsukva a külső kijelzőre költözik
+    private DisplayManager dm;
+    private int displayId = -1;
+    private Context displayCtx;
+
+    private Display pickDisplay() {
+        Display def = dm.getDisplay(Display.DEFAULT_DISPLAY);
+        if (def != null && def.getState() == Display.STATE_ON) return def;
+        for (Display x : dm.getDisplays()) {
+            if (x.getState() == Display.STATE_ON) return x;
+        }
+        return def;
+    }
+
+    private Context contextFor(Display disp) {
+        Context c = createDisplayContext(disp);
+        if (Build.VERSION.SDK_INT >= 30) {
+            c = c.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        }
+        return c;
+    }
+
+    private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { recheck(); }
+        @Override public void onDisplayRemoved(int id) { recheck(); }
+        @Override public void onDisplayChanged(int id) { recheck(); }
+    };
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable recheckNow = this::moveIfNeeded;
+
+    private void recheck() {
+        handler.removeCallbacks(recheckNow);
+        handler.postDelayed(recheckNow, 350); // összecsukáskor pár pillanatig váltakoznak az állapotok
+    }
+
+    private void moveIfNeeded() {
+        if (view == null) return;
+        Display target = pickDisplay();
+        if (target == null) return;
+        if (skipUntilChange && target.getDisplayId() == displayId) return;
+        skipUntilChange = false;
+        if (target.getDisplayId() == displayId || (view.isAttachedToWindow() && view.getDisplay() != null
+                && view.getDisplay().getDisplayId() == target.getDisplayId())) { displayId = target.getDisplayId(); return; }
+        try { wm.removeView(view); } catch (Throwable ignored) { }
+        attachTo(target);
+    }
+
+    /** Létrehozza és kirakja Muset a megadott kijelzőre. */
+    private void attachTo(Display disp) {
+        displayId = disp.getDisplayId();
+        displayCtx = contextFor(disp);
+        wm = (WindowManager) displayCtx.getSystemService(Context.WINDOW_SERVICE);
+        view = new MuseView(displayCtx, false);
+        view.setOnTouchListener(touch);
+        float d = displayCtx.getResources().getDisplayMetrics().density;
+        String k = displayId == Display.DEFAULT_DISPLAY ? "" : "_" + displayId;
+        lp.x = prefs.getInt("x" + k, (int) (20 * d));
+        lp.y = prefs.getInt("y" + k, (int) (displayId == Display.DEFAULT_DISPLAY ? 120 * d : 10 * d));
+        setSize(prefs.getInt("size" + k, displayId == Display.DEFAULT_DISPLAY ? 150 : 140), false);
+        try {
+            wm.addView(view, lp);
+            lastError = displayId == Display.DEFAULT_DISPLAY ? lastError : null;
+        } catch (Throwable e) {
+            lastError = "A külső kijelzőre (" + displayId + ") nem engedi a rendszer: " + e.getMessage();
+            if (displayId != Display.DEFAULT_DISPLAY) {
+                int failed = displayId;
+                attachTo(dm.getDisplay(Display.DEFAULT_DISPLAY));
+                displayId = failed; // ne próbálkozzon újra, amíg nem változik valami
+                skipUntilChange = true;
+            }
+        }
+    }
+
+    public static volatile String lastError;
+    private boolean skipUntilChange;
+
+    private android.view.View.OnTouchListener touch;
+
+    private String posKey() { return displayId == Display.DEFAULT_DISPLAY ? "" : "_" + displayId; }
+
     private void showBubble() {
         prefs = getSharedPreferences("muse", MODE_PRIVATE);
-        wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
-        view = new MuseView(this, false);
+        dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
 
         float d = getResources().getDisplayMetrics().density;
         sizeDp = prefs.getInt("size", 150);
@@ -81,9 +165,6 @@ public class OverlayService extends Service {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
-        lp.x = prefs.getInt("x", (int) (20 * d));
-        lp.y = prefs.getInt("y", (int) (120 * d));
-        setSize(sizeDp, false);
 
         // két ujjal csippentve nagyítható / kicsinyíthető
         scaleDet = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -92,12 +173,12 @@ public class OverlayService extends Service {
                 return true;
             }
             @Override public void onScaleEnd(ScaleGestureDetector det) {
-                prefs.edit().putInt("size", Math.round(sizeDp)).apply();
+                prefs.edit().putInt("size" + posKey(), Math.round(sizeDp)).apply();
             }
         });
 
         final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-        view.setOnTouchListener((v, e) -> {
+        touch = (v, e) -> {
             scaleDet.onTouchEvent(e);
             if (e.getPointerCount() > 1 || scaleDet.isInProgress()) { scaling = true; return true; }
             switch (e.getActionMasked()) {
@@ -116,18 +197,20 @@ public class OverlayService extends Service {
                     return true;
                 case MotionEvent.ACTION_UP:
                     if (scaling) { scaling = false; return true; }
-                    if (moved) prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
+                    if (moved) prefs.edit().putInt("x" + posKey(), lp.x).putInt("y" + posKey(), lp.y).apply();
                     else view.tap();
                     return true;
             }
             return false;
-        });
+        };
         // a beállításokban húzott méret azonnal érvényes
         prefs.registerOnSharedPreferenceChangeListener(prefListener);
-        wm.addView(view, lp);
+
+        attachTo(pickDisplay());
+        dm.registerDisplayListener(displayListener, handler);
         running = true;
 
-        meter = new AudioMeter(level -> view.setLevel(level));
+        meter = new AudioMeter(level -> { MuseView v = view; if (v != null) v.setLevel(level); });
         meter.setSensitivity(Math.max(0.1f, prefs.getInt("sens", 50) / 50f));
         meter.start();
     }
@@ -139,14 +222,15 @@ public class OverlayService extends Service {
     private ScaleGestureDetector scaleDet;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener = (sp, key) -> {
-        if ("size".equals(key) && !scaling) setSize(sp.getInt("size", 150), true);
+        if (("size" + posKey()).equals(key) && !scaling) setSize(sp.getInt(key, 150), true);
     };
 
     /** Lebegő méret dp-ben: 80-tól a képernyő szélességéig. */
     private void setSize(float dp, boolean update) {
-        float d = getResources().getDisplayMetrics().density;
-        float max = Math.max(getResources().getDisplayMetrics().widthPixels,
-                getResources().getDisplayMetrics().heightPixels) / d;
+        Context c = displayCtx != null ? displayCtx : this;
+        float d = c.getResources().getDisplayMetrics().density;
+        float max = Math.max(c.getResources().getDisplayMetrics().widthPixels,
+                c.getResources().getDisplayMetrics().heightPixels) / d;
         sizeDp = Math.max(80, Math.min(max, dp));
         lp.width = (int) (sizeDp * d);
         lp.height = (int) (sizeDp * d);
@@ -159,6 +243,8 @@ public class OverlayService extends Service {
     public void onDestroy() {
         running = false;
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
+        if (dm != null) dm.unregisterDisplayListener(displayListener);
+        handler.removeCallbacks(recheckNow);
         if (meter != null) meter.stop();
         if (view != null && wm != null) {
             try { wm.removeView(view); } catch (Throwable ignored) { }

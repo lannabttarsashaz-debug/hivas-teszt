@@ -13,7 +13,7 @@ public class AudioMeter {
     public interface Listener { void onLevel(float level); }
 
     private final Handler h = new Handler(Looper.getMainLooper());
-    private final Listener listener;
+    private Listener listener;
     private Visualizer vis;
     private byte[] buf;
     private float sensitivity = 1f;
@@ -22,6 +22,8 @@ public class AudioMeter {
     public AudioMeter(Listener l) { listener = l; }
 
     public void setSensitivity(float s) { sensitivity = s; }
+
+    public void setListener(Listener l) { listener = l; }
 
     public String getError() { return error; }
 

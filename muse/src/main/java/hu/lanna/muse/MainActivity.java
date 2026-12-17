@@ -189,6 +189,8 @@ public class MainActivity extends Activity {
         String err = meter.getError();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             status.setText("Kell a hangfelvétel-engedély, különben Muse nem hallja, mikor szól a telefon. (A mikrofont nem használja.)");
+        } else if (OverlayService.lastError != null) {
+            status.setText(OverlayService.lastError);
         } else if (err != null) {
             status.setText("A hangfigyelés nem indult el: " + err);
         } else {
