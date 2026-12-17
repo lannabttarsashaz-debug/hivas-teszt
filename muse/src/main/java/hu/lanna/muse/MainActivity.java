@@ -153,6 +153,16 @@ public class MainActivity extends Activity {
         blp.topMargin = (int) (8 * dp);
         panel.addView(floatBtn, blp);
 
+        autoBtn = new Button(this);
+        autoBtn.setAllCaps(false);
+        autoBtn.setOnClickListener(v -> toggleAuto());
+        panel.addView(autoBtn, new LinearLayout.LayoutParams(-1, -2));
+
+        usageBtn = new Button(this);
+        usageBtn.setAllCaps(false);
+        usageBtn.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
+        panel.addView(usageBtn, new LinearLayout.LayoutParams(-1, -2));
+
         panel.addView(text("Koppints Musera, és ugrik egyet! A sötét részre koppintva ez a panel eltűnik.", 12, 0xAAE6DDF7));
         return panel;
     }
@@ -168,6 +178,7 @@ public class MainActivity extends Activity {
 
     private ScaleGestureDetector scaleDet;
     private boolean pinching;
+    private Button autoBtn, usageBtn;
     private SeekBar zoomBar;
 
     private void setZoom(float z) {
@@ -185,7 +196,12 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
-        floatBtn.setText(OverlayService.running ? "Lebegő Muse leállítása" : "Lebegő Muse indítása (más appok fölött)");
+        floatBtn.setText(OverlayService.shownNow ? "Lebegő Muse elrejtése" : "Lebegő Muse indítása (más appok fölött)");
+        boolean auto = prefs.getBoolean("auto", false);
+        autoBtn.setText(auto ? "Hangmódnál magától előbújik: BE ✓" : "Hangmódnál magától előbújik: KI");
+        usageBtn.setText(OverlayService.hasUsageAccess(this)
+                ? "Csak a Claude és a ChatGPT hangmódjára figyel ✓"
+                : "Engedély, hogy csak a Claude/ChatGPT hangmódjára bújjon elő (Használati adatok)");
         String err = meter.getError();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             status.setText("Kell a hangfelvétel-engedély, különben Muse nem hallja, mikor szól a telefon. (A mikrofont nem használja.)");
@@ -198,24 +214,45 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void toggleFloating() {
-        if (OverlayService.running) {
-            startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_STOP));
-            floatBtn.postDelayed(this::refresh, 300);
-            return;
-        }
+    /** Igaz, ha minden engedély megvan a lebegéshez; ha nem, kéri. */
+    private boolean permsOk() {
         if (!Settings.canDrawOverlays(this)) {
             status.setText("Engedélyezd a „Megjelenítés más appok fölött” kapcsolót Musenak, aztán gyere vissza.");
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
-            return;
+            return false;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             askPermissions();
+            return false;
+        }
+        return true;
+    }
+
+    private void toggleFloating() {
+        if (OverlayService.shownNow) {
+            startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_HIDE));
+            floatBtn.postDelayed(this::refresh, 300);
             return;
         }
+        if (!permsOk()) return;
         meter.stop(); // egyszerre csak egy hangfigyelő fusson
-        startForegroundService(new Intent(this, OverlayService.class));
+        startForegroundService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_MANUAL));
         floatBtn.postDelayed(() -> { refresh(); moveTaskToBack(true); }, 400);
+    }
+
+    private void toggleAuto() {
+        boolean auto = prefs.getBoolean("auto", false);
+        if (auto) {
+            prefs.edit().putBoolean("auto", false).apply();
+            if (OverlayService.running) {
+                startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_AUTO_OFF));
+            }
+        } else {
+            if (!permsOk()) return;
+            startForegroundService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_AUTO_ON));
+            prefs.edit().putBoolean("auto", true).apply();
+        }
+        autoBtn.postDelayed(this::refresh, 300);
     }
 
     private void askPermissions() {
@@ -228,7 +265,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-        if (!OverlayService.running) meter.start();
+        if (!OverlayService.shownNow) meter.start();
         refresh();
     }
 
@@ -236,8 +273,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideBars();
-        if (!OverlayService.running && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            meter.start();
+        boolean audioOk = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        if (!OverlayService.shownNow && audioOk) meter.start();
+        // újraindítás után az app megnyitása újra élesíti az automatikus módot
+        if (prefs.getBoolean("auto", false) && !OverlayService.autoMode && audioOk && Settings.canDrawOverlays(this)) {
+            try {
+                startForegroundService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_AUTO_ON));
+            } catch (Throwable ignored) { }
         }
         refresh();
     }
