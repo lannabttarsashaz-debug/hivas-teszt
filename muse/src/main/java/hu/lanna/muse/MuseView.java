@@ -29,7 +29,7 @@ public class MuseView extends View {
 
     static final int IDLE = 0, WAVE = 1, HAPPY = 2, EAT = 3, SLEEP = 4;
 
-    private static final long SLEEP_AFTER_MS = 90_000;
+    private static final long SLEEP_AFTER_MS = 4 * 60_000; // ennyi csend után szundít el
 
     private final Bitmap[] poses = new Bitmap[5];
     private final Bitmap[] mouth = new Bitmap[4];
@@ -127,7 +127,7 @@ public class MuseView extends View {
 
     public void setZoom(float z) { zoom = z; }
 
-    private float fit() { return (stage ? 0.86f : 0.97f) * zoom; }
+    private float fit() { return (stage ? 0.96f : 0.97f) * zoom; }
 
     @Override
     protected void onDraw(Canvas c) {
@@ -145,8 +145,13 @@ public class MuseView extends View {
             if (pose == SLEEP) { setPose(WAVE, 1500); flap(); }      // felébred és integet
             else if (pose == HAPPY || pose == EAT) setPose(IDLE, 0); // beszédhez az alap póz kell
         }
-        if (poseUntil > 0 && now >= poseUntil) setPose(IDLE, 0);
-        if (pose == IDLE && !talking && now - lastActivity > SLEEP_AFTER_MS) setPose(SLEEP, 0);
+        if (poseUntil > 0 && now >= poseUntil) {
+            if (pose == SLEEP) { setPose(WAVE, 1600); flap(); lastActivity = now; } // magától felébred
+            else setPose(IDLE, 0);
+        }
+        if (pose == IDLE && !talking && now - lastActivity > SLEEP_AFTER_MS) {
+            setPose(SLEEP, 25_000 + rnd.nextInt(20_000)); // csak egy rövid szundi
+        }
         if (pose == IDLE && !talking && now >= nextWave) {
             setPose(WAVE, 1500);
             nextWave = now + 25_000 + rnd.nextInt(25_000);
@@ -169,7 +174,7 @@ public class MuseView extends View {
 
         float s = Math.min(w / IMG_W, h / IMG_H) * fit();
         float drawH = IMG_H * s;
-        float baseY = stage ? Math.min((h + drawH) / 2f + h * 0.02f, h * 0.99f) : h - (h - drawH) / 2f;
+        float baseY = h - (h - drawH) / 2f;
 
         boolean sleeping = pose == SLEEP;
         float breath = (float) Math.sin(t * (sleeping ? 1.1 : 2.0));

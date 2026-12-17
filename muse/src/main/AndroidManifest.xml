@@ -4,12 +4,6 @@
     <!-- A hangkimenet figyeléséhez kell (a mikrofont nem használja). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Annak megállapításához, hogy a Claude/ChatGPT van-e elöl (külön engedély a beállításokban). -->
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
 
     <application
         android:label="Muse"
@@ -31,10 +25,5 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <service
-            android:name=".OverlayService"
-            android:exported="false"
-            android:foregroundServiceType="microphone" />
     </application>
 </manifest>
