@@ -1,161 +1,39 @@
 package hu.lanna.muse;
 
-import android.Manifest;
 import android.app.Activity;
-import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.SeekBar;
-import android.widget.TextView;
 
 /** Teljes képernyős Muse: akkorára nő, amekkora kifér a kijelzőn. */
 public class MainActivity extends Activity {
 
     private MuseView muse;
-    private AudioMeter meter;
-    private SharedPreferences prefs;
-    private LinearLayout panel;
-    private ProgressBar meterBar;
-    private TextView status;
-    private float dp;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        prefs = getSharedPreferences("muse", MODE_PRIVATE);
-        dp = getResources().getDisplayMetrics().density;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (android.os.Build.VERSION.SDK_INT >= 28) { // a csillagos ég a kamera melletti sávba is kerüljön
+            WindowManager.LayoutParams a = getWindow().getAttributes();
+            a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(a);
+        }
 
-        FrameLayout root = new FrameLayout(this);
         muse = new MuseView(this, true);
-        root.addView(muse, new FrameLayout.LayoutParams(-1, -1));
-
+        // koppintás: örül és ugrik; gyors dupla koppintás: almát eszik
         muse.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                if (muse.hitsDragon(e.getX(), e.getY())) muse.tap();
-                else togglePanel();
-            }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && muse.hitsDragon(e.getX(), e.getY())) muse.tap();
             return true;
         });
-
-        // kis fogaskerék a sarokban
-        TextView gear = new TextView(this);
-        gear.setText("⚙");
-        gear.setTextSize(26);
-        gear.setTextColor(0x99FFFFFF);
-        gear.setPadding((int) (14 * dp), (int) (10 * dp), (int) (14 * dp), (int) (10 * dp));
-        gear.setOnClickListener(v -> togglePanel());
-        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-        glp.topMargin = (int) (24 * dp);
-        root.addView(gear, glp);
-
-        root.addView(buildPanel(), new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-        setContentView(root);
-
-        meter = new AudioMeter(level -> {
-            muse.setLevel(level);
-            if (panel.getVisibility() == View.VISIBLE) meterBar.setProgress((int) (level * 100));
-        });
-        meter.setSensitivity(sens());
-
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
-        }
-    }
-
-    private View buildPanel() {
-        panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        int p = (int) (18 * dp);
-        panel.setPadding(p, p, p, p);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xE6261C4F);
-        bg.setCornerRadius(22 * dp);
-        bg.setStroke((int) (1.5f * dp), 0x66D8B76A);
-        panel.setBackground(bg);
-        panel.setVisibility(View.GONE);
-
-        panel.addView(text("Muse ✨", 22, 0xFFF3D98B));
-
-        status = text("", 13, 0xFFE6DDF7);
-        panel.addView(status);
-
-        meterBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        meterBar.setMax(100);
-        panel.addView(meterBar, new LinearLayout.LayoutParams(-1, (int) (18 * dp)));
-
-        panel.addView(text("Érzékenység (ha nem mozog a szája, húzd jobbra)", 13, 0xFFE6DDF7));
-        SeekBar sensBar = new SeekBar(this);
-        sensBar.setMax(100);
-        sensBar.setProgress(prefs.getInt("sens", 50));
-        sensBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int v, boolean u) {
-                prefs.edit().putInt("sens", v).apply();
-                meter.setSensitivity(sens());
-            }
-            @Override public void onStartTrackingTouch(SeekBar s) { }
-            @Override public void onStopTrackingTouch(SeekBar s) { }
-        });
-        panel.addView(sensBar);
-
-        panel.addView(text("Koppints Musera, és ugrik egyet! Gyors dupla koppintásra almát eszik. "
-                + "A sötét részre koppintva ez a panel eltűnik.", 12, 0xAAE6DDF7));
-        return panel;
-    }
-
-    private TextView text(String s, int size, int color) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(size);
-        t.setTextColor(color);
-        t.setPadding(0, (int) (4 * dp), 0, (int) (4 * dp));
-        return t;
-    }
-
-    private float sens() { return Math.max(0.1f, prefs.getInt("sens", 50) / 50f); }
-
-    private void togglePanel() {
-        panel.setVisibility(panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-        refresh();
-    }
-
-    private void refresh() {
-        String err = meter.getError();
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            status.setText("Kell a hangfelvétel-engedély, különben Muse nem hallja, mikor szól a telefon. (A mikrofont nem használja.)");
-        } else if (err != null) {
-            status.setText("A hangfigyelés nem indult el: " + err);
-        } else {
-            status.setText("Ez a csík mutatja, mennyi hangot hall Muse. Indíts el valamit, ami szól, és figyeld.");
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-        meter.start();
-        refresh();
+        setContentView(muse);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         hideBars();
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) meter.start();
-        refresh();
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        meter.stop();
     }
 
     @SuppressWarnings("deprecation")

@@ -127,7 +127,11 @@ public class MuseView extends View {
 
     public void setZoom(float z) { zoom = z; }
 
-    private float fit() { return (stage ? 0.96f : 0.97f) * zoom; }
+    // A sárkány tényleges területe a képen (szárnyakkal, minden pózban), ehhez igazítjuk a méretet.
+    private static final float CX0 = 60f, CY0 = 55f, CX1 = 962f, CY1 = 1000f;
+    private static final float CW = CX1 - CX0, CH = CY1 - CY0;
+
+    private float scale(int w, int h) { return Math.min(w / CW, h / CH) * 0.98f * zoom; }
 
     @Override
     protected void onDraw(Canvas c) {
@@ -172,8 +176,8 @@ public class MuseView extends View {
 
         if (stage) drawSky(c, t, w, h);
 
-        float s = Math.min(w / IMG_W, h / IMG_H) * fit();
-        float drawH = IMG_H * s;
+        float s = scale(w, h);
+        float drawH = CH * s;
         float baseY = h - (h - drawH) / 2f;
 
         boolean sleeping = pose == SLEEP;
@@ -224,7 +228,7 @@ public class MuseView extends View {
         c.translate(w / 2f, baseY + bob + jumpY);
         c.rotate(sway);
         c.scale(scaleX, scaleY);
-        c.translate(-IMG_W / 2f, -IMG_H);
+        c.translate(-(CX0 + CX1) / 2f, -CY1);
 
         // pózváltás áttűnéssel
         float k = Math.min(1f, (now - poseSince) / 260f);
@@ -282,8 +286,8 @@ public class MuseView extends View {
 
     /** Igaz, ha a pont a sárkány körülbelüli területére esik. */
     public boolean hitsDragon(float x, float y) {
-        float s = Math.min(getWidth() / IMG_W, getHeight() / IMG_H) * fit();
-        float dw = IMG_W * s, dh = IMG_H * s;
+        float s = scale(getWidth(), getHeight());
+        float dw = CW * s, dh = CH * s;
         float left = (getWidth() - dw) / 2f, top = (getHeight() - dh) / 2f;
         return x > left && x < left + dw && y > top && y < top + dh;
     }
