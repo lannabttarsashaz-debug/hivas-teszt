@@ -133,6 +133,15 @@ public class MuseView extends View {
 
     public void jump() { jumpStart = SystemClock.uptimeMillis(); flap(); }
 
+    /** Holdgomb: Muse elalszik (a lebegő módban utána el is bújik). */
+    public void goToSleep() {
+        dancing = false;
+        danceStop = -1;
+        act = A_NONE;
+        jumpStart = -1;
+        setPose(SLEEP, 0);
+    }
+
     /** Táncgomb: be/ki. Visszaadja, hogy most táncol-e. */
     public boolean toggleDance() {
         long now = SystemClock.uptimeMillis();
