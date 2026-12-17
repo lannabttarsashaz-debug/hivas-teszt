@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.IBinder;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 
@@ -74,23 +75,38 @@ public class OverlayService extends Service {
         view = new MuseView(this, false);
 
         float d = getResources().getDisplayMetrics().density;
-        int sizeDp = prefs.getInt("size", 150);
-        int w = (int) (sizeDp * d), h = (int) (sizeDp * d * 1.11f);
-        lp = new WindowManager.LayoutParams(w, h,
+        sizeDp = prefs.getInt("size", 150);
+        lp = new WindowManager.LayoutParams(10, 10,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = prefs.getInt("x", (int) (20 * d));
         lp.y = prefs.getInt("y", (int) (120 * d));
+        setSize(sizeDp, false);
+
+        // két ujjal csippentve nagyítható / kicsinyíthető
+        scaleDet = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector det) {
+                setSize(sizeDp * det.getScaleFactor(), true);
+                return true;
+            }
+            @Override public void onScaleEnd(ScaleGestureDetector det) {
+                prefs.edit().putInt("size", Math.round(sizeDp)).apply();
+            }
+        });
 
         final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         view.setOnTouchListener((v, e) -> {
+            scaleDet.onTouchEvent(e);
+            if (e.getPointerCount() > 1 || scaleDet.isInProgress()) { scaling = true; return true; }
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    downX = e.getRawX(); downY = e.getRawY(); startX = lp.x; startY = lp.y; moved = false;
+                    downX = e.getRawX(); downY = e.getRawY(); startX = lp.x; startY = lp.y;
+                    moved = false; scaling = false;
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (scaling) return true;
                     float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
                     if (Math.abs(dx) > slop || Math.abs(dy) > slop) moved = true;
                     if (moved) {
@@ -99,12 +115,15 @@ public class OverlayService extends Service {
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
+                    if (scaling) { scaling = false; return true; }
                     if (moved) prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply();
                     else view.tap();
                     return true;
             }
             return false;
         });
+        // a beállításokban húzott méret azonnal érvényes
+        prefs.registerOnSharedPreferenceChangeListener(prefListener);
         wm.addView(view, lp);
         running = true;
 
@@ -115,11 +134,31 @@ public class OverlayService extends Service {
 
     private float downX, downY;
     private int startX, startY;
-    private boolean moved;
+    private boolean moved, scaling;
+    private float sizeDp;
+    private ScaleGestureDetector scaleDet;
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefListener = (sp, key) -> {
+        if ("size".equals(key) && !scaling) setSize(sp.getInt("size", 150), true);
+    };
+
+    /** Lebegő méret dp-ben: 80-tól a képernyő szélességéig. */
+    private void setSize(float dp, boolean update) {
+        float d = getResources().getDisplayMetrics().density;
+        float max = Math.max(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels) / d;
+        sizeDp = Math.max(80, Math.min(max, dp));
+        lp.width = (int) (sizeDp * d);
+        lp.height = (int) (sizeDp * d);
+        if (update && view != null) {
+            try { wm.updateViewLayout(view, lp); } catch (Throwable ignored) { }
+        }
+    }
 
     @Override
     public void onDestroy() {
         running = false;
+        if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
         if (meter != null) meter.stop();
         if (view != null && wm != null) {
             try { wm.removeView(view); } catch (Throwable ignored) { }

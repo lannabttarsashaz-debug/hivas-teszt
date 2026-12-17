@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -45,8 +46,19 @@ public class MainActivity extends Activity {
         muse = new MuseView(this, true);
         root.addView(muse, new FrameLayout.LayoutParams(-1, -1));
 
+        muse.setZoom(prefs.getFloat("zoom", 1f));
+        // két ujjal csippentve nagyítható itt is
+        scaleDet = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector d) {
+                setZoom(prefs.getFloat("zoom", 1f) * d.getScaleFactor());
+                return true;
+            }
+        });
         muse.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+            scaleDet.onTouchEvent(e);
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) pinching = false;
+            if (e.getPointerCount() > 1 || scaleDet.isInProgress()) { pinching = true; return true; }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && !pinching) {
                 if (muse.hitsDragon(e.getX(), e.getY())) muse.tap();
                 else togglePanel();
             }
@@ -110,9 +122,22 @@ public class MainActivity extends Activity {
         });
         panel.addView(sensBar);
 
-        panel.addView(text("Lebegő Muse mérete", 13, 0xFFE6DDF7));
+        panel.addView(text("Muse mérete itt (két ujjal csippentve is megy)", 13, 0xFFE6DDF7));
+        zoomBar = new SeekBar(this);
+        zoomBar.setMax(110); // 50%–160%
+        zoomBar.setProgress(Math.round(prefs.getFloat("zoom", 1f) * 100) - 50);
+        zoomBar.setOnSeekBarChangeListener(new SimpleSeek() {
+            @Override public void onProgressChanged(SeekBar s, int v, boolean u) {
+                if (u) setZoom((v + 50) / 100f);
+            }
+        });
+        panel.addView(zoomBar);
+
+        panel.addView(text("Lebegő Muse mérete (a lebegőt két ujjal is nagyíthatod)", 13, 0xFFE6DDF7));
         SeekBar sizeBar = new SeekBar(this);
-        sizeBar.setMax(220);
+        int maxDp = (int) (Math.max(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels) / dp);
+        sizeBar.setMax(Math.max(100, maxDp - 80));
         sizeBar.setProgress(prefs.getInt("size", 150) - 80);
         sizeBar.setOnSeekBarChangeListener(new SimpleSeek() {
             @Override public void onProgressChanged(SeekBar s, int v, boolean u) {
@@ -139,6 +164,17 @@ public class MainActivity extends Activity {
         t.setTextColor(color);
         t.setPadding(0, (int) (4 * dp), 0, (int) (4 * dp));
         return t;
+    }
+
+    private ScaleGestureDetector scaleDet;
+    private boolean pinching;
+    private SeekBar zoomBar;
+
+    private void setZoom(float z) {
+        z = Math.max(0.5f, Math.min(1.6f, z));
+        prefs.edit().putFloat("zoom", z).apply();
+        muse.setZoom(z);
+        if (zoomBar != null) zoomBar.setProgress(Math.round(z * 100) - 50);
     }
 
     private float sens() { return Math.max(0.1f, prefs.getInt("sens", 50) / 50f); }

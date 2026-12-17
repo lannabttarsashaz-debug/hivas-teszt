@@ -123,7 +123,11 @@ public class MuseView extends View {
         if (stage) bgPaint.setShader(new LinearGradient(0, 0, 0, h, 0xFF1D1640, 0xFF3D2A6B, Shader.TileMode.CLAMP));
     }
 
-    private float fit() { return stage ? 0.86f : 0.97f; }
+    private float zoom = 1f;
+
+    public void setZoom(float z) { zoom = z; }
+
+    private float fit() { return (stage ? 0.86f : 0.97f) * zoom; }
 
     @Override
     protected void onDraw(Canvas c) {
@@ -165,7 +169,7 @@ public class MuseView extends View {
 
         float s = Math.min(w / IMG_W, h / IMG_H) * fit();
         float drawH = IMG_H * s;
-        float baseY = stage ? (h + drawH) / 2f + h * 0.02f : h - (h - drawH) / 2f;
+        float baseY = stage ? Math.min((h + drawH) / 2f + h * 0.02f, h * 0.99f) : h - (h - drawH) / 2f;
 
         boolean sleeping = pose == SLEEP;
         float breath = (float) Math.sin(t * (sleeping ? 1.1 : 2.0));
