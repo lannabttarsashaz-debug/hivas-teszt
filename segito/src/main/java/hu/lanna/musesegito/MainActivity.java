@@ -47,14 +47,14 @@ public class MainActivity extends Activity {
         add(box, stop ? "Ha Muset elküldöd (hosszan nyomva vagy a „Muse pihen” gombbal), a ChatGPT hangmódja is leáll. ✓"
                 : "Muse elküldésekor a hangmód tovább megy.", 14, stop ? 0xFF8CE99A : 0xFFE6DDF7);
         box.addView(button(stop ? "Ezt kikapcsolom" : "Ezt bekapcsolom", () -> {
-            Beallitas.setStopWithMuse(this, !stop); onResume(); }));
+            Beallitas.setStopWithMuse(this, !stop); recreate(); }));
 
         int lim = Beallitas.limitMinutes(this);
         add(box, "Időkorlát: " + (lim == 0 ? "nincs" : lim + " perc után leáll, és Muse is elbújik"), 14, 0xFFE6DDF7);
         LinearLayout row = new LinearLayout(this);
         for (int m : new int[]{0, 10, 20, 30, 60}) {
             Button b = button((m == lim ? "✓ " : "") + (m == 0 ? "Nincs" : m + "'"), () -> {
-                Beallitas.setLimitMinutes(this, m); onResume(); });
+                Beallitas.setLimitMinutes(this, m); recreate(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             lp.rightMargin = (int) (4 * getResources().getDisplayMetrics().density);
             row.addView(b, lp);
