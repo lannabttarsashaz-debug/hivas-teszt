@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'hu.lanna.emosegito'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'hu.lanna.emosegito'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // Ugyanaz az aláírókulcs, mint az emlékeztetőnél, így a frissítések a régi fölé települnek.
+    signingConfigs {
+        lanna {
+            storeFile file('../emlekezteto/lanna.keystore')
+            storePassword 'lanna2026'
+            keyAlias 'lanna'
+            keyPassword 'lanna2026'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.lanna
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

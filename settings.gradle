@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "HivasTeszt"
-include ':app', ':emlekezteto', ':muse', ':segito'
+include ':app', ':emlekezteto', ':muse', ':segito', ':emo'
