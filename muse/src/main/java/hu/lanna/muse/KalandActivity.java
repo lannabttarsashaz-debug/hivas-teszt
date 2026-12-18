@@ -34,7 +34,7 @@ public class KalandActivity extends Activity {
     private final Page[] pages = {
             new Page(STORY, Mese.INDULAS, null, 0),
             new Page(STORY, Mese.FOGMOSAS, null, 0),
-            new Page(TASK, "Töltjük a sárkányautót!\nSikálás Muse-szal!", "🪥", T_FOG),
+            new Page(TASK, "Töltjük a sárkányautót!\nSikálás a kis sárkánnyal!", "🪥", T_FOG),
             new Page(STORY, Mese.WC, null, 0),
             new Page(TASK, "Psszt! Elbújunk a titkos bázison…", "🤫", T_WC),
             new Page(STORY, Mese.PELUS, null, 0),
@@ -266,7 +266,7 @@ public class KalandActivity extends Activity {
         prop.setText("🐘");
         prop.setScaleX(0.2f); prop.setScaleY(0.2f);
         prop.animate().scaleX(1.15f).scaleY(1.15f).rotationBy(360).setDuration(700).start();
-        caption.setText("Pötyi plüss elefántja!\nMostantól Muse ágya mellett lakik.");
+        caption.setText("Pötyi plüss elefántja!\nMostantól a kis sárkány ágya mellett lakik.");
         muse.doAction(MuseView.A_HEARTS);
         h.postDelayed(() -> muse.doAction(MuseView.A_STARS), 3300);
         h.postDelayed(() -> moon.setVisibility(View.VISIBLE), 1500);
