@@ -79,24 +79,31 @@ public class EmoKezService extends AccessibilityService {
         return 3200; // egy animáció kb. ennyi ideig tart
     }
 
-    /** Az EMO app ablakának helye, ha éppen ő látszik; különben null. */
+    /** Az EMO app ablakának helye, ha éppen ő a legfelső app; különben null (és naplózza, mi van elöl). */
     private Rect emoAblak() {
+        String felul = null;
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {          // legfelső ablak van elöl a listában
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo x = w.getRoot();
+                CharSequence pkg = x != null ? x.getPackageName() : null;
+                if (pkg != null && EMO_PKG.contentEquals(pkg)) {
+                    Rect r = new Rect();
+                    w.getBoundsInScreen(r);
+                    if (r.width() > 0) return r;
+                }
+                if (felul == null) felul = pkg != null ? pkg.toString() : "(ismeretlen)";
+                break; // csak a legfelső app számít
+            }
+        } catch (Throwable ignored) { }
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null && root.getPackageName() != null && EMO_PKG.contentEquals(root.getPackageName())) {
             Rect r = new Rect();
             root.getBoundsInScreen(r);
             if (r.width() > 0) return r;
         }
-        try {
-            for (AccessibilityWindowInfo w : getWindows()) {
-                AccessibilityNodeInfo x = w.getRoot();
-                if (x != null && x.getPackageName() != null && EMO_PKG.contentEquals(x.getPackageName()) && w.isActive()) {
-                    Rect r = new Rect();
-                    w.getBoundsInScreen(r);
-                    return r;
-                }
-            }
-        } catch (Throwable ignored) { }
+        if (felul == null && root != null && root.getPackageName() != null) felul = root.getPackageName().toString();
+        Naplo.add(this, "Elöl ez van: " + (felul == null ? "nem látom" : felul));
         return null;
     }
 

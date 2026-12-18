@@ -82,15 +82,22 @@ public class MainActivity extends Activity {
         // 3. Próba
         head("3. Próba kézzel");
         text("Nyisd meg előbb az EMO appban az Emo Theater képernyőt, aztán gyere vissza ide, és nyomj meg egy gombot. "
-                + "Az EMO segéd visszavált az EMO appra, és 1 mp múlva megnyomja ott a gombot.", 13, 0xFFDDE6FF);
+                + "Az EMO segéd előhozza az EMO appot, és 2 mp múlva megnyomja ott a gombot.", 13, 0xFFDDE6FF);
         GridLayout g = new GridLayout(this);
         g.setColumnCount(3);
         for (Parancsok.Gomb pg : Parancsok.MIND.values()) {
             Button bt = kisGomb(pg.nev, () -> {
                 EmoKezService k = EmoKezService.peldany;
                 if (k == null) { Toast.makeText(this, "Előbb kapcsold be a kezet (1. pont)", Toast.LENGTH_LONG).show(); return; }
-                moveTaskToBack(true);
-                h.postDelayed(() -> k.parancs(pg.id), 1200);
+                // előhozzuk az EMO appot (ott marad, ahol volt, pl. az Emo Theaterben), aztán 2 mp múlva nyomunk
+                Intent emo = getPackageManager().getLaunchIntentForPackage(EmoKezService.EMO_PKG);
+                if (emo != null) {
+                    emo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    startActivity(emo);
+                } else {
+                    moveTaskToBack(true);
+                }
+                h.postDelayed(() -> k.parancs(pg.id), 2000);
             });
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = 0;
