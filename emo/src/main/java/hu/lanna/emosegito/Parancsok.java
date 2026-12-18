@@ -5,7 +5,7 @@ import java.util.Map;
 
 /**
  * Az EMO app Emo Theater képernyőjének gombjai, a képernyő méretéhez viszonyított
- * helyükkel (fekvő tájolás, 2520×1080-as képernyőkép alapján mérve).
+ * helyükkel (fekvő tájolás, az EMO-s telefon 2400×1080-as képernyőképe alapján mérve).
  */
 public class Parancsok {
 
@@ -18,15 +18,15 @@ public class Parancsok {
         }
     }
 
-    public static final float TAB_ANIM_X = 432 / 2520f, TAB_Y = 160 / 1080f;
-    public static final float TAB_SONGS_X = 615 / 2520f;
+    public static final float TAB_ANIM_X = 441 / 2400f, TAB_Y = 146 / 1080f;
+    public static final float TAB_SONGS_X = 609 / 2400f;
 
     public static final Map<String, Gomb> MIND = new LinkedHashMap<>();
 
     private static void anim(String id, String nev, int col, int row) {
-        float[] xs = {436, 596, 756, 915};
-        float[] ys = {298, 500, 703, 900};
-        MIND.put(id, new Gomb(id, nev, xs[col] / 2520f, ys[row] / 1080f, false));
+        float[] xs = {445, 591, 738, 884};
+        float[] ys = {272, 460, 648, 828};
+        MIND.put(id, new Gomb(id, nev, xs[col] / 2400f, ys[row] / 1080f, false));
     }
 
     static {
@@ -46,10 +46,10 @@ public class Parancsok {
         anim("anim14", "4. sor 2. (kesztyű)", 1, 3);
         anim("anim15", "4. sor 3. (fogkefe)", 2, 3);
         anim("anim16", "4. sor 4. (pohár)", 3, 3);
-        MIND.put("elore", new Gomb("elore", "Előre", 1790 / 2520f, 490 / 1080f, true));
-        MIND.put("hatra", new Gomb("hatra", "Hátra", 1787 / 2520f, 885 / 1080f, true));
-        MIND.put("balra", new Gomb("balra", "Balra", 1587 / 2520f, 690 / 1080f, true));
-        MIND.put("jobbra", new Gomb("jobbra", "Jobbra", 1990 / 2520f, 690 / 1080f, true));
+        MIND.put("elore", new Gomb("elore", "Előre", 1687 / 2400f, 450 / 1080f, true));
+        MIND.put("hatra", new Gomb("hatra", "Hátra", 1684 / 2400f, 812 / 1080f, true));
+        MIND.put("balra", new Gomb("balra", "Balra", 1499 / 2400f, 632 / 1080f, true));
+        MIND.put("jobbra", new Gomb("jobbra", "Jobbra", 1870 / 2400f, 632 / 1080f, true));
     }
 
     /** Az AI-nak szóló rövid lista: azonosító = jelentés. */
