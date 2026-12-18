@@ -177,6 +177,35 @@ public class MuseView extends View {
         startAction(randomAction());
     }
 
+    /** Kaland: egy adott mozdulat elindítása kívülről. */
+    public void doAction(int a) {
+        if (dancing) { dancing = false; danceStop = -1; }
+        if (pose == SLEEP) setPose(IDLE, 0);
+        startAction(a);
+    }
+
+    /** Kaland: Muse örül egy kicsit (vagy integet). */
+    public void cheer(boolean wave) {
+        if (dancing) { dancing = false; danceStop = -1; }
+        act = A_NONE; jumpStart = -1;
+        setPose(wave ? WAVE : HAPPY, 1800);
+        flap();
+    }
+
+    /** Kaland: tánc be (true) vagy ki (false). */
+    public void setDancing(boolean on) {
+        boolean now = dancing && danceStop < 0;
+        if (on != now) toggleDance();
+    }
+
+    /** A sárkánykép egy pontja (1024×1024-es képen) hol van a képernyőn (a nézeten belül). */
+    public float[] toView(float ix, float iy) {
+        int w = virtW > 0 ? virtW : getWidth(), h = virtH > 0 ? virtH : getHeight();
+        float s = scale(w, h);
+        float baseY = h - (h - CH * s) / 2f;
+        return new float[]{w / 2f + (ix - (CX0 + CX1) / 2f) * s - offX, baseY + (iy - CY1) * s - offY, s};
+    }
+
     private int randomAction() {
         int a;
         do { a = 1 + rnd.nextInt(11); } while (a == lastAct);

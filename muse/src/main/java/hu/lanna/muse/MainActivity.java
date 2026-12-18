@@ -47,6 +47,25 @@ public class MainActivity extends Activity {
                 new android.widget.FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin = (int) (36 * dp);
         root.addView(danceBtn, lp);
+
+        // holdacska: elindítja az esti kalandot
+        TextView moonBtn = new TextView(this);
+        moonBtn.setGravity(Gravity.CENTER);
+        moonBtn.setTextSize(34);
+        moonBtn.setText("🌙");
+        GradientDrawable mbg = new GradientDrawable();
+        mbg.setShape(GradientDrawable.OVAL);
+        mbg.setColor(0xCC3D2A6B);
+        mbg.setStroke((int) (2 * dp), 0xFFFFE9A8);
+        moonBtn.setBackground(mbg);
+        moonBtn.setElevation(6 * dp);
+        moonBtn.setOnClickListener(v -> startActivity(new android.content.Intent(this, KalandActivity.class)));
+        int msize = (int) (84 * dp);
+        android.widget.FrameLayout.LayoutParams mlp =
+                new android.widget.FrameLayout.LayoutParams(msize, msize, Gravity.BOTTOM | Gravity.START);
+        mlp.bottomMargin = (int) (30 * dp);
+        mlp.leftMargin = (int) (28 * dp);
+        root.addView(moonBtn, mlp);
         setContentView(root);
     }
 
