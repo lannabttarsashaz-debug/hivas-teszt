@@ -55,6 +55,25 @@ public class KalandActivity extends Activity {
     private int giftState; // 0 = doboz, 1 = kinyílt, 2 = alszik
     private float dp;
 
+    // zene: nyugodt dallam a meséhez, vidám a feladatokhoz
+    private android.media.MediaPlayer mpMese, mpFeladat, current;
+    private float curVol, targetVol;
+    private boolean muted;
+    private TextView muteBtn;
+    private final Runnable fader = new Runnable() {
+        @Override public void run() {
+            if (current == null) return;
+            float step = 0.04f;
+            if (Math.abs(curVol - targetVol) <= step) curVol = targetVol;
+            else curVol += curVol < targetVol ? step : -step;
+            float v = muted ? 0 : curVol;
+            try { current.setVolume(v, v); } catch (Exception ignored) {}
+            if (curVol != targetVol) h2.postDelayed(this, 60);
+            else if (curVol == 0) { try { current.pause(); } catch (Exception ignored) {} }
+        }
+    };
+    private final Handler h2 = new Handler(Looper.getMainLooper());
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -128,8 +147,47 @@ public class KalandActivity extends Activity {
         root.addView(moon, ml);
         moon.setOnClickListener(v -> goodNight());
 
+        muted = getSharedPreferences("muse", MODE_PRIVATE).getBoolean("kalandNema", false);
+        muteBtn = roundBtn(muted ? "🔇" : "🎵", 52, 0x553D2A6B, 0x99D8B76A);
+        FrameLayout.LayoutParams ql = new FrameLayout.LayoutParams((int) (52 * dp), (int) (52 * dp), Gravity.TOP | Gravity.END);
+        ql.rightMargin = ql.topMargin = (int) (20 * dp);
+        root.addView(muteBtn, ql);
+        muteBtn.setOnClickListener(v -> {
+            muted = !muted;
+            getSharedPreferences("muse", MODE_PRIVATE).edit().putBoolean("kalandNema", muted).apply();
+            muteBtn.setText(muted ? "🔇" : "🎵");
+            if (current != null) {
+                float vol = muted ? 0 : curVol;
+                current.setVolume(vol, vol);
+                if (!muted && targetVol > 0 && !current.isPlaying()) current.start();
+            }
+        });
+        mpMese = player(R.raw.zene_mese);
+        mpFeladat = player(R.raw.zene_feladat);
+
         setContentView(root);
         go(0);
+    }
+
+    private android.media.MediaPlayer player(int res) {
+        android.media.MediaPlayer m = android.media.MediaPlayer.create(this, res);
+        if (m != null) { m.setLooping(true); m.setVolume(0, 0); }
+        return m;
+    }
+
+    /** Átvált a másik dallamra (vagy ugyanazon marad), és halkan felhangosít a kért szintre. */
+    private void music(android.media.MediaPlayer m, float vol) {
+        if (m == null) return;
+        if (current != m) {
+            if (current != null) { try { current.pause(); } catch (Exception ignored) {} }
+            current = m;
+            curVol = 0;
+            current.setVolume(0, 0);
+        }
+        targetVol = vol;
+        if (vol > 0 && !current.isPlaying()) current.start();
+        h2.removeCallbacks(fader);
+        h2.post(fader);
     }
 
     private TextView roundBtn(String s, int size, int fill, int stroke) {
@@ -151,6 +209,7 @@ public class KalandActivity extends Activity {
         if (i >= pages.length) { finish(); return; }
         idx = i;
         h.removeCallbacksAndMessages(null);
+        h2.removeCallbacksAndMessages(null);
         stopProp();
         muse.setDancing(false);
         Page p = pages[i];
@@ -166,11 +225,13 @@ public class KalandActivity extends Activity {
             storyText.setText(p.text);
             storyScroll.scrollTo(0, 0);
             h.postDelayed(() -> muse.cheer(true), 400);
+            music(mpMese, 0.35f);
         } else if (p.type == TASK) {
             storyScroll.setVisibility(View.GONE);
             caption.setVisibility(View.VISIBLE);
             caption.setText(p.text);
             muse.post(() -> startTask(p));
+            music(mpFeladat, 0.7f);
         } else {
             storyScroll.setVisibility(View.GONE);
             caption.setVisibility(View.VISIBLE);
@@ -178,6 +239,7 @@ public class KalandActivity extends Activity {
             next.setVisibility(View.GONE);
             giftState = 0;
             muse.post(this::showGiftBox);
+            music(mpFeladat, 0.6f);
         }
     }
 
@@ -277,21 +339,44 @@ public class KalandActivity extends Activity {
         h.removeCallbacksAndMessages(null);
         moon.setVisibility(View.GONE);
         muse.goToSleep();
+        music(mpMese, 0.3f);
+        h2.postDelayed(() -> { targetVol = 0; h2.removeCallbacks(fader); slowFade(); }, 6000);
         caption.setText("Küldetés teljesítve!\nJó éjt, Anna kapitány! 🌙");
         next.setText("✓");
         next.setVisibility(View.VISIBLE);
+    }
+
+    /** Jó éjt után lassan elhalkul. */
+    private void slowFade() {
+        if (current == null) return;
+        curVol = Math.max(0, curVol - 0.01f);
+        float v = muted ? 0 : curVol;
+        try { current.setVolume(v, v); } catch (Exception ignored) {}
+        if (curVol > 0) h2.postDelayed(this::slowFade, 120);
+        else { try { current.pause(); } catch (Exception ignored) {} }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         hideBars();
+        if (current != null && targetVol > 0 && !muted) { try { current.start(); } catch (Exception ignored) {} }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (current != null) { try { current.pause(); } catch (Exception ignored) {} }
     }
 
     @Override
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
+        h2.removeCallbacksAndMessages(null);
         stopProp();
+        if (mpMese != null) mpMese.release();
+        if (mpFeladat != null) mpFeladat.release();
+        current = null;
         super.onDestroy();
     }
 
