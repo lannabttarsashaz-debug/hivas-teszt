@@ -82,22 +82,19 @@ public class MainActivity extends Activity {
         // 3. Próba
         head("3. Próba kézzel");
         text("Nyisd meg előbb az EMO appban az Emo Theater képernyőt, aztán gyere vissza ide, és nyomj meg egy gombot. "
-                + "Az EMO segéd előhozza az EMO appot, és 2 mp múlva megnyomja ott a gombot.", 13, 0xFFDDE6FF);
+                + "Utána 6 mp-ed van visszaváltani az EMO appra a legutóbbi appok gombbal (ne az ikonjával!), és akkor megnyomja ott a gombot.\n\n"
+                + "Még jobb próba, amihez nem kell appot váltani: indítsd el a figyelést (2. pont), hagyd elöl az Emo Theatert, "
+                + "és egy MÁSIK eszközön nyisd meg böngészőben: ntfy.sh/" + CsatornaService.csatorna(this)
+                + " – ott írd be például: vidam, és küldd el.", 13, 0xFFDDE6FF);
         GridLayout g = new GridLayout(this);
         g.setColumnCount(3);
         for (Parancsok.Gomb pg : Parancsok.MIND.values()) {
             Button bt = kisGomb(pg.nev, () -> {
                 EmoKezService k = EmoKezService.peldany;
                 if (k == null) { Toast.makeText(this, "Előbb kapcsold be a kezet (1. pont)", Toast.LENGTH_LONG).show(); return; }
-                // előhozzuk az EMO appot (ott marad, ahol volt, pl. az Emo Theaterben), aztán 2 mp múlva nyomunk
-                Intent emo = getPackageManager().getLaunchIntentForPackage(EmoKezService.EMO_PKG);
-                if (emo != null) {
-                    emo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                    startActivity(emo);
-                } else {
-                    moveTaskToBack(true);
-                }
-                h.postDelayed(() -> k.parancs(pg.id), 2000);
+                // az EMO appot nem indítjuk újra (attól megszakad a kapcsolat): te váltasz vissza rá
+                Toast.makeText(this, "6 mp múlva nyomok: válts vissza az EMO appra a legutóbbi appok gombbal!", Toast.LENGTH_LONG).show();
+                h.postDelayed(() -> k.parancs(pg.id), 6000);
             });
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = 0;
