@@ -35,7 +35,15 @@ import java.util.Random;
  */
 public class KockaJatek implements SensorEventListener {
 
-    private static final int M_DOBAS = 0, M_OSSZEADAS = 1, M_SZAMOLAS = 2, M_PARBAJ = 3;
+    private static final int M_DOBAS = 0, M_OSSZEADAS = 1, M_SZAMOLAS = 2, M_PARBAJ = 3, M_FEJTORO = 4;
+    private static final int P_MINTA = 0, P_TOBB = 1, P_KAKUKK = 2, P_HIANYZO = 3;
+    private static final String[] FRUITS = {"🍎", "🍐", "🍌", "🍇", "🍓", "🍊"};
+    private static final String[][] CATS = {
+            {"🍎", "🍐", "🍌", "🍇", "🍓", "🍒"},   // gyümölcs
+            {"🐶", "🐱", "🐰", "🐻", "🐸", "🐷"},   // állat
+            {"🚗", "🚌", "🚲", "🚂", "✈️", "🚀"},   // jármű
+            {"⚽", "🧸", "🎈", "🪁", "🎨", "🥁"},   // játék
+    };
     private static final int TW_ETETES = 0, TW_CSALO = 1, TW_KOCKAVALASZTO = 2;
     private static final int TEAL_DARK = 0xFF145E57, CREAM = 0xFFFFF8E6;
 
@@ -53,7 +61,10 @@ public class KockaJatek implements SensorEventListener {
     private TextView chat, soundBtn;
     private LinearLayout choiceRow;
     private FrameLayout stage;
-    private final TextView[] modeBtns = new TextView[4];
+    private final TextView[] modeBtns = new TextView[5];
+    private TextView gauge, puzzleRow;
+    private int skillLogic, puzzleType;
+    private String puzzleAnswer;
 
     private int mode = -1, twist;
     private boolean busy, soundOn;
@@ -77,6 +88,7 @@ public class KockaJatek implements SensorEventListener {
         soundOn = prefs.getBoolean("sound", true);
         skillCount = prefs.getInt("skillCount", 0);
         skillAdd = prefs.getInt("skillAdd", 0);
+        skillLogic = prefs.getInt("skillLogic", 0);
 
         root = new FrameLayout(ctx);
         root.addView(new NappaliHatter(ctx), new FrameLayout.LayoutParams(-1, -1));
@@ -109,6 +121,17 @@ public class KockaJatek implements SensorEventListener {
         FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(px(42), px(42), Gravity.TOP | Gravity.END);
         sl.rightMargin = sl.topMargin = px(12);
         stage.addView(soundBtn, sl);
+        gauge = new TextView(ctx);
+        gauge.setTextSize(16);
+        gauge.setTextColor(0xFF6B3A06);
+        gauge.setTypeface(Typeface.DEFAULT_BOLD);
+        gauge.setGravity(Gravity.CENTER);
+        gauge.setPadding(px(12), px(4), px(12), px(4));
+        gauge.setBackground(round(0xCCFFF8E6, 0x99F2B630, 20));
+        FrameLayout.LayoutParams gl = new FrameLayout.LayoutParams(-2, px(40), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        gl.topMargin = px(13);
+        stage.addView(gauge, gl);
+        updateGauge();
         col.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
 
         // ---- almák
@@ -118,9 +141,18 @@ public class KockaJatek implements SensorEventListener {
             @Override public void onAllCounted(int n) { allCounted(n); }
             @Override public void onFeed(int k) { fed(k); }
         });
+        FrameLayout boardArea = new FrameLayout(ctx);
+        boardArea.addView(almak, new FrameLayout.LayoutParams(-1, -1));
+        puzzleRow = new TextView(ctx);
+        puzzleRow.setTextSize(40);
+        puzzleRow.setTextColor(0xFF145E57);
+        puzzleRow.setTypeface(Typeface.DEFAULT_BOLD);
+        puzzleRow.setGravity(Gravity.CENTER);
+        puzzleRow.setVisibility(View.GONE);
+        boardArea.addView(puzzleRow, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, px(132));
         al.leftMargin = al.rightMargin = px(8);
-        col.addView(almak, al);
+        col.addView(boardArea, al);
 
         // ---- válaszgombok (csak ha kell)
         choiceRow = new LinearLayout(ctx);
@@ -131,18 +163,18 @@ public class KockaJatek implements SensorEventListener {
         // ---- játékválasztó: csak képek
         LinearLayout bar = new LinearLayout(ctx);
         bar.setGravity(Gravity.CENTER);
-        String[] icons = {"🎲", "➕", "🍎", "⚔️"};
-        for (int i = 0; i < 4; i++) {
+        String[] icons = {"🎲", "➕", "🔢", "⚔️", "🧩"};
+        for (int i = 0; i < 5; i++) {
             final int k = i;
             modeBtns[i] = new TextView(ctx);
             modeBtns[i].setText(icons[i]);
-            modeBtns[i].setTextSize(i == 1 ? 30 : 28);
+            modeBtns[i].setTextSize(i == 1 ? 28 : 26);
             modeBtns[i].setTextColor(TEAL_DARK);
             modeBtns[i].setTypeface(Typeface.DEFAULT_BOLD);
             modeBtns[i].setGravity(Gravity.CENTER);
             modeBtns[i].setOnClickListener(v -> setMode(k));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(66), px(62));
-            lp.leftMargin = lp.rightMargin = px(7);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(60), px(60));
+            lp.leftMargin = lp.rightMargin = px(5);
             bar.addView(modeBtns[i], lp);
         }
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, px(70));
@@ -232,7 +264,7 @@ public class KockaJatek implements SensorEventListener {
         prefs.edit().putInt("mode", m).apply();
         busy = false;
         h.removeCallbacksAndMessages(null);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             boolean on = i == m;
             modeBtns[i].setBackground(on ? round(0xFFBFEDE5, 0xFF5BC8B8, 22) : round(0x99FFF8E6, 0x66E9DDBF, 22));
             modeBtns[i].setScaleX(on ? 1.08f : 1f);
@@ -243,8 +275,17 @@ public class KockaJatek implements SensorEventListener {
         kocka.setVisibility(View.VISIBLE);
         kocka.setHighlight(-1);
         kocka.setLabels(null);
+        kocka.setInviting(false);
+        puzzleRow.setVisibility(View.GONE);
+        almak.setVisibility(View.VISIBLE);
         muse.cheer(true);
         switch (m) {
+            case M_FEJTORO:
+                kocka.setVisibility(View.INVISIBLE);
+                muse.setTranslationX(0);
+                say("Játék: almás fejtörők. Minden jó válaszért Anna kap egy almát, amivel a kék nézetben megetetheti a kis sárkányt.");
+                h.postDelayed(this::nextPuzzle, 700);
+                break;
             case M_DOBAS:
                 setDice(1);
                 say("Játék: szabad dobás. Anna a kockára bökve dob, a kis sárkány megszámolja az almákat.");
@@ -287,7 +328,7 @@ public class KockaJatek implements SensorEventListener {
     // ------------------------------------------------------------ dobás
 
     private void onDie() {
-        if (busy || kocka.isRolling()) return;
+        if (busy || kocka.isRolling() || mode == M_FEJTORO) return;
         if (choiceRow.getVisibility() == View.VISIBLE) return; // előbb válaszolni kell
         if (mode == M_SZAMOLAS && (twist == TW_KOCKAVALASZTO || roundActive)) return;
         busy = true;
@@ -440,9 +481,10 @@ public class KockaJatek implements SensorEventListener {
             h.postDelayed(() -> {
                 play(sSzint, 1f);
                 muse.doAction(MuseView.A_RAINBOW);
-                say(annaWon ? "Anna megszerezte az ötödik koronát! Ő a párbaj királynője!" : "A kis sárkánynak lett öt koronája! Kezdjük újra?");
+                say(annaWon ? "Anna megszerezte az ötödik koronát! Ő a párbaj királynője! Jár egy csillag." : "A kis sárkánynak lett öt koronája! Jár egy csillag a játékért, kezdjük újra?");
                 crownsAnna = 0; crownsDragon = 0;
                 duelLabels();
+                reward();
             }, 1600);
         }
         duelLabels();
@@ -598,9 +640,159 @@ public class KockaJatek implements SensorEventListener {
 
     private void success(String text) {
         play(sJo, 0.9f);
-        say(text);
+        say(text + (mode == M_FEJTORO ? " Kapott egy almát! 🍎" : " Kapott egy csillagot! ⭐"));
         if (rnd.nextInt(7) == 0) { muse.doAction(MuseView.A_RAINBOW); play(sSzint, 0.8f); } // titkos meglepetés
         else muse.doAction(MuseView.A_CHEER);
+        reward();
+    }
+
+    /** Fejtörőért alma, minden másért csillag; 5 csillagonként új gondoskodó eszköz. */
+    private void reward() {
+        if (mode == M_FEJTORO) Gyujtes.addApple(ctx);
+        else {
+            int got = Gyujtes.addStar(ctx);
+            if (got >= 0) h.postDelayed(() -> celebrate(got), 1400);
+        }
+        updateGauge();
+        gauge.animate().scaleX(1.3f).scaleY(1.3f).setDuration(180)
+                .withEndAction(() -> gauge.animate().scaleX(1).scaleY(1).setDuration(220).start()).start();
+    }
+
+    private void updateGauge() { gauge.setText(Gyujtes.progress(ctx)); }
+
+    /** Új eszköz (vagy a tojás kikelt): nagy ünneplés a képernyő közepén. */
+    private void celebrate(int idx) {
+        boolean egg = idx >= Gyujtes.ALL;
+        final TextView big = new TextView(ctx);
+        big.setText(egg ? "🐣" : Gyujtes.EMOJI[idx]);
+        big.setTextSize(130);
+        big.setGravity(Gravity.CENTER);
+        big.setBackgroundColor(0x66FFF3C4);
+        big.setScaleX(0.1f);
+        big.setScaleY(0.1f);
+        root.addView(big, new FrameLayout.LayoutParams(-1, -1));
+        big.animate().scaleX(1).scaleY(1).rotation(360).setDuration(900).start();
+        play(sSzint, 1f);
+        muse.doAction(MuseView.A_RAINBOW);
+        say(egg ? "Megvan mind a 15 eszköz! Kikelt a sárkánytojás: a kis sárkánynak lett egy bébi barátja!"
+                : "Anna megszerezte az új eszközt: " + Gyujtes.NEV[idx] + "! A kék nézetben a 🧰 gombnál tudja használni a kis sárkányon.");
+        h.postDelayed(() -> big.animate().alpha(0).scaleX(0.3f).scaleY(0.3f).setDuration(500)
+                .withEndAction(() -> root.removeView(big)).start(), 3200);
+    }
+
+    // ------------------------------------------------------------ almás fejtörők
+
+    private void nextPuzzle() {
+        if (mode != M_FEJTORO) return;
+        hideChoices();
+        almak.clear();
+        int kinds = skillLogic < 2 ? 1 : skillLogic < 4 ? 2 : skillLogic < 6 ? 3 : 4;
+        int t;
+        do { t = rnd.nextInt(kinds); } while (kinds > 1 && t == puzzleType && rnd.nextBoolean());
+        puzzleType = t;
+        muse.doAction(MuseView.A_THINK);
+        showChoiceRow();
+        switch (puzzleType) {
+            case P_MINTA: {
+                List<String> f = new ArrayList<>();
+                Collections.addAll(f, FRUITS);
+                Collections.shuffle(f, rnd);
+                String[] pats = skillLogic < 3 ? new String[]{"AB"} : skillLogic < 6 ? new String[]{"AB", "AAB", "ABB"} : new String[]{"AB", "AAB", "ABC", "ABB", "AABB"};
+                String pat = pats[rnd.nextInt(pats.length)];
+                int len = Math.max(5, pat.length() * 2 + (pat.length() < 3 ? 1 : 0));
+                StringBuilder seq = new StringBuilder();
+                for (int i = 0; i < len; i++) seq.append(f.get(pat.charAt(i % pat.length()) - 'A'));
+                puzzleAnswer = f.get(pat.charAt(len % pat.length()) - 'A');
+                puzzleRow.setText(seq + "❓");
+                puzzleRow.setTextSize(len > 6 ? 30 : 36);
+                puzzleRow.setVisibility(View.VISIBLE);
+                almak.setVisibility(View.GONE);
+                List<String> opts = new ArrayList<>();
+                opts.add(puzzleAnswer);
+                for (String x : f) if (opts.size() < 3 && !opts.contains(x)) opts.add(x);
+                Collections.shuffle(opts, rnd);
+                for (String o : opts) addChoice(choice(o, 34), 88, () -> answerPuzzle(o));
+                say("Fejtörő: mi jön a sorban a kérdőjel helyére? " + seq + " ❓");
+                break;
+            }
+            case P_TOBB: {
+                int max = Math.min(9, 4 + skillLogic / 2), minDiff = skillLogic < 5 ? 2 : 1;
+                int a, b;
+                do { a = 1 + rnd.nextInt(max); b = 1 + rnd.nextInt(max); } while (Math.abs(a - b) < minDiff);
+                puzzleAnswer = a > b ? "⬅️" : "➡️";
+                puzzleRow.setVisibility(View.GONE);
+                almak.setVisibility(View.VISIBLE);
+                almak.setGroups(a, b, "?", false);
+                addChoice(choice("⬅️", 34), 112, () -> answerPuzzle("⬅️"));
+                addChoice(choice("➡️", 34), 112, () -> answerPuzzle("➡️"));
+                say("Fejtörő: melyik oldalon van több alma? Bal: " + a + ", jobb: " + b + ". Anna a nyíllal mutatja.");
+                break;
+            }
+            case P_KAKUKK: {
+                int ca = rnd.nextInt(CATS.length), cb;
+                do { cb = rnd.nextInt(CATS.length); } while (cb == ca);
+                List<String> same = new ArrayList<>();
+                Collections.addAll(same, CATS[ca]);
+                Collections.shuffle(same, rnd);
+                List<String> items = new ArrayList<>(same.subList(0, 3));
+                puzzleAnswer = CATS[cb][rnd.nextInt(CATS[cb].length)];
+                items.add(puzzleAnswer);
+                Collections.shuffle(items, rnd);
+                puzzleRow.setText("🔍");
+                puzzleRow.setTextSize(44);
+                puzzleRow.setVisibility(View.VISIBLE);
+                almak.setVisibility(View.GONE);
+                for (String o : items) addChoice(choice(o, 32), 70, () -> answerPuzzle(o));
+                say("Fejtörő: melyik nem illik a többi közé? " + items.get(0) + " " + items.get(1) + " " + items.get(2) + " " + items.get(3));
+                break;
+            }
+            default: { // hiányzó szám
+                boolean down = skillLogic >= 9 && rnd.nextBoolean();
+                int len = skillLogic >= 7 ? 5 : 4;
+                int start = 1 + rnd.nextInt(skillLogic >= 6 ? 5 : 3);
+                if (down) start += len - 1;
+                int miss = 1 + rnd.nextInt(len - 1);
+                StringBuilder seq = new StringBuilder();
+                int ans = 0;
+                for (int i = 0; i < len; i++) {
+                    int v = down ? start - i : start + i;
+                    if (i > 0) seq.append("  ");
+                    if (i == miss) { seq.append("❓"); ans = v; } else seq.append(v);
+                }
+                puzzleAnswer = String.valueOf(ans);
+                puzzleRow.setText(seq);
+                puzzleRow.setTextSize(40);
+                puzzleRow.setVisibility(View.VISIBLE);
+                almak.setVisibility(View.GONE);
+                List<Integer> opts = new ArrayList<>();
+                opts.add(ans);
+                while (opts.size() < 3) { int o = Math.max(1, ans + rnd.nextInt(5) - 2); if (!opts.contains(o)) opts.add(o); }
+                Collections.shuffle(opts, rnd);
+                for (int o : opts) addChoice(choice(String.valueOf(o), 32), 88, () -> answerPuzzle(String.valueOf(o)));
+                say("Fejtörő: melyik szám hiányzik a sorból? " + seq);
+                break;
+            }
+        }
+    }
+
+    private void answerPuzzle(String o) {
+        if (mode != M_FEJTORO || puzzleAnswer == null) return;
+        if (o.equals(puzzleAnswer)) {
+            String ok = puzzleAnswer;
+            puzzleAnswer = null;
+            hideChoices();
+            if (puzzleType == P_MINTA) puzzleRow.setText(puzzleRow.getText().toString().replace("❓", ok));
+            else if (puzzleType == P_HIANYZO) puzzleRow.setText(puzzleRow.getText().toString().replace("❓", ok));
+            else if (puzzleType == P_KAKUKK) puzzleRow.setText(ok);
+            success(puzzleType == P_KAKUKK ? "Igen, a " + ok + " nem illik a többi közé!" : "Igen, " + ok + "! Ügyes!");
+            skillLogic = Math.min(14, skillLogic + 1);
+            prefs.edit().putInt("skillLogic", skillLogic).apply();
+            h.postDelayed(this::nextPuzzle, 2600);
+        } else {
+            wrong("Hoppá! Nézzük meg még egyszer!");
+            skillLogic = Math.max(0, skillLogic - 1);
+            prefs.edit().putInt("skillLogic", skillLogic).apply();
+        }
     }
 
     private void wrong(String text) {
@@ -630,7 +822,7 @@ public class KockaJatek implements SensorEventListener {
     public void resume() {
         Sensor acc = sm != null ? sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) : null;
         if (acc != null) sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_GAME);
-        stage.post(() -> setDice(kocka.getCount()));
+        stage.post(() -> { if (mode != M_FEJTORO) setDice(kocka.getCount()); });
     }
 
     public void pause() {

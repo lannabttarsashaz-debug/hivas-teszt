@@ -1,0 +1,348 @@
+package hu.lanna.muse;
+
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/**
+ * A kék, csillagos nézet (az appban és a lebegő ablakban is ez van).
+ * Alul: 🌙 alvás, ♪ tánc, 🎲 Kockakaland, 📖 esti kaland.
+ * Fent: 🍎 almakosár (etetés), 🧰 eszköztár és gyűjtőtábla (gondoskodás).
+ */
+public class KekNezet {
+
+    private final Context ctx;
+    private final FrameLayout root;
+    private final MuseView muse;
+    private final TextView moon, dance, appleBtn, prop;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final float dp;
+    private FrameLayout panel;
+    private ObjectAnimator propAnim;
+
+    public KekNezet(Context c, Runnable onDice, Runnable onStory) {
+        ctx = c;
+        dp = ctx.getResources().getDisplayMetrics().density;
+        root = new FrameLayout(ctx);
+        muse = new MuseView(ctx, true);
+        muse.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && muse.hitsDragon(e.getX(), e.getY())) muse.tap();
+            return true;
+        });
+        root.addView(muse, new FrameLayout.LayoutParams(-1, -1));
+
+        prop = new TextView(ctx);
+        prop.setGravity(Gravity.CENTER);
+        prop.setIncludeFontPadding(false);
+        prop.setVisibility(View.GONE);
+        root.addView(prop, new FrameLayout.LayoutParams(-2, -2));
+
+        // gombsor alul
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setGravity(Gravity.CENTER);
+        moon = button("🌙", 28);
+        dance = button("♪", 28);
+        TextView dice = button("🎲", 28);
+        TextView story = button("📖", 28);
+        moon.setOnClickListener(v -> {
+            style(moon, muse.toggleSleep());
+            style(dance, false);
+            dance.setText("♪");
+        });
+        dance.setOnClickListener(v -> {
+            boolean on = muse.toggleDance();
+            style(dance, on);
+            dance.setText(on ? "♫" : "♪");
+            style(moon, false);
+        });
+        dice.setOnClickListener(v -> onDice.run());
+        story.setOnClickListener(v -> onStory.run());
+        for (TextView t : new TextView[]{moon, dance, dice, story}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(68), px(68));
+            lp.leftMargin = lp.rightMargin = px(9);
+            bar.addView(t, lp);
+        }
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        blp.bottomMargin = px(40);
+        root.addView(bar, blp);
+
+        // almakosár bal fent, eszköztár jobb fent
+        appleBtn = button("🍎", 22);
+        appleBtn.setTextColor(0xFFFFF4D6);
+        GradientDrawable ab = new GradientDrawable();
+        ab.setColor(0x553D2A6B);
+        ab.setCornerRadius(px(30));
+        ab.setStroke(px(2), 0x99D8B76A);
+        appleBtn.setBackground(ab);
+        appleBtn.setPadding(px(14), 0, px(16), 0);
+        appleBtn.setOnClickListener(v -> feed());
+        FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(-2, px(58), Gravity.TOP | Gravity.START);
+        alp.leftMargin = px(16);
+        alp.topMargin = px(44);
+        root.addView(appleBtn, alp);
+        TextView tools = button("🧰", 26);
+        tools.setOnClickListener(v -> openBoard());
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(px(62), px(62), Gravity.TOP | Gravity.END);
+        tlp.rightMargin = px(16);
+        tlp.topMargin = px(42);
+        root.addView(tools, tlp);
+
+        refresh();
+    }
+
+    public View getView() { return root; }
+
+    /** Frissíti az almák számát (pl. a Kockakaland után). */
+    public void refresh() { appleBtn.setText("🍎 " + Gyujtes.apples(ctx)); }
+
+    /** Vissza gomb: bezárja a táblát, ha nyitva van. */
+    public boolean back() {
+        if (panel != null) { closeBoard(); return true; }
+        return false;
+    }
+
+    public void destroy() { h.removeCallbacksAndMessages(null); if (propAnim != null) propAnim.cancel(); }
+
+    private int px(float d) { return (int) (d * dp); }
+
+    private TextView button(String s, int size) {
+        TextView t = new TextView(ctx);
+        t.setGravity(Gravity.CENTER);
+        t.setTextSize(size);
+        t.setTextColor(0xFFFFF4D6);
+        t.setText(s);
+        t.setElevation(6 * dp);
+        style(t, false);
+        return t;
+    }
+
+    private void style(TextView t, boolean on) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(on ? 0xFFD8A53A : 0x553D2A6B);
+        bg.setStroke((int) (2 * dp), on ? 0xFFFFE9A8 : 0x99D8B76A);
+        t.setBackground(bg);
+    }
+
+    // ------------------------------------------------------------ etetés
+
+    private void feed() {
+        if (!Gyujtes.useApple(ctx)) {
+            muse.doAction(MuseView.A_THINK); // nincs alma: elgondolkodik, a kosár megrázkódik
+            appleBtn.animate().translationX(px(8)).setDuration(60).withEndAction(() ->
+                    appleBtn.animate().translationX(-px(8)).setDuration(60).withEndAction(() ->
+                            appleBtn.animate().translationX(0).setDuration(60).start()).start()).start();
+            return;
+        }
+        refresh();
+        style(moon, false);
+        style(dance, false);
+        dance.setText("♪");
+        // az alma a kosárból a szájához repül, aztán megeszi
+        flyProp("🍎", 60, 600, 470, 600, () -> {
+            prop.setVisibility(View.GONE);
+            muse.eat();
+        });
+    }
+
+    // ------------------------------------------------------------ gyűjtőtábla és eszközök
+
+    private void openBoard() {
+        if (panel != null) return;
+        panel = new FrameLayout(ctx);
+        panel.setBackgroundColor(0xAA0E0820);
+        panel.setOnClickListener(v -> closeBoard());
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(px(14), px(14), px(14), px(16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF2B1F5C);
+        bg.setCornerRadius(px(26));
+        bg.setStroke(px(2), 0xFFD8B76A);
+        box.setBackground(bg);
+        box.setOnClickListener(v -> { });
+
+        TextView close = new TextView(ctx);
+        close.setText("✖️");
+        close.setTextSize(20);
+        close.setGravity(Gravity.END);
+        close.setOnClickListener(v -> closeBoard());
+        box.addView(close, new LinearLayout.LayoutParams(-1, -2));
+
+        int have = Gyujtes.tools(ctx), toward = Gyujtes.starsTowardNext(ctx);
+        GridLayout grid = new GridLayout(ctx);
+        grid.setColumnCount(5);
+        for (int i = 0; i < Gyujtes.ALL; i++) {
+            final int k = i;
+            LinearLayout cell = new LinearLayout(ctx);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            TextView t = new TextView(ctx);
+            t.setText(Gyujtes.EMOJI[i]);
+            t.setTextSize(32);
+            t.setGravity(Gravity.CENTER);
+            GradientDrawable cb = new GradientDrawable();
+            cb.setCornerRadius(px(16));
+            cell.addView(t, new LinearLayout.LayoutParams(px(58), px(58)));
+            TextView st = new TextView(ctx);
+            st.setTextSize(8);
+            st.setGravity(Gravity.CENTER);
+            if (i < have) {
+                cb.setColor(0xFF4A3B8C);
+                cb.setStroke(px(2), 0xFFFFD45A);
+                cell.setOnClickListener(v -> { closeBoard(); useTool(k); });
+            } else if (i == have) { // erre gyűjt most: halványan látszik, alatta a csillagai
+                cb.setColor(0x553D2A6B);
+                cb.setStroke(px(2), 0x99D8B76A);
+                t.setAlpha(0.45f);
+                StringBuilder sb = new StringBuilder();
+                for (int s = 0; s < Gyujtes.PER; s++) sb.append(s < toward ? "⭐" : "☆");
+                st.setText(sb.toString());
+                st.setTextColor(0xFFFFE27A);
+            } else {
+                cb.setColor(0x332A1F55);
+                t.setAlpha(0.15f);
+            }
+            cell.setBackground(cb);
+            cell.addView(st, new LinearLayout.LayoutParams(-2, px(14)));
+            GridLayout.LayoutParams gp = new GridLayout.LayoutParams();
+            gp.setMargins(px(4), px(4), px(4), px(4));
+            grid.addView(cell, gp);
+        }
+        box.addView(grid);
+
+        // a nagy cél: a tojás
+        TextView egg = new TextView(ctx);
+        boolean hatched = Gyujtes.hatched(ctx);
+        egg.setText(hatched ? "🐣" : "🥚");
+        egg.setTextSize(48);
+        egg.setGravity(Gravity.CENTER);
+        egg.setAlpha(hatched ? 1f : 0.5f);
+        egg.setPadding(0, px(8), 0, 0);
+        if (hatched) egg.setOnClickListener(v -> { closeBoard(); muse.doAction(MuseView.A_RAINBOW); });
+        box.addView(egg, new LinearLayout.LayoutParams(-1, -2));
+
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        panel.addView(box, bp);
+        root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void closeBoard() {
+        if (panel == null) return;
+        root.removeView(panel);
+        panel = null;
+    }
+
+    /** Egy eszköz használata: odarepül a kis sárkányhoz, és ő reagál rá. */
+    private void useTool(int i) {
+        style(moon, false);
+        style(dance, false);
+        dance.setText("♪");
+        if (muse.isSleepLocked()) muse.toggleSleep();
+        String e = Gyujtes.EMOJI[i];
+        switch (i) {
+            case 0: // fésű: a fején ide-oda
+                flyProp(e, 150, 511, 190, 0, () -> { wiggle("translationX", -px(30), px(30), 260, 3200); muse.doAction(MuseView.A_STARS); hideLater(3300); });
+                break;
+            case 1: // szappan: dörzsölés, buborékok
+                flyProp(e, 160, 511, 640, 0, () -> { wiggle("rotation", -25, 25, 220, 3600); muse.doAction(MuseView.A_BUBBLES); hideLater(3700); });
+                break;
+            case 2: // fogkefe: a szájánál sikál
+                flyProp(e, 150, 650, 470, 0, () -> { wiggle("rotation", -20, 20, 140, 3400); muse.doAction(MuseView.A_NOD); h.postDelayed(() -> muse.doAction(MuseView.A_STARS), 3000); hideLater(3500); });
+                break;
+            case 3: // cumisüveg: iszik
+                flyProp(e, 150, 640, 470, 0, () -> { prop.setRotation(-35); muse.eat(); hideLater(2700); });
+                break;
+            case 4: // plüssmaci: megöleli
+                flyProp(e, 200, 720, 700, 0, () -> { muse.doAction(MuseView.A_HEARTS); wiggle("rotation", -8, 8, 500, 4000); hideLater(4200); });
+                break;
+            case 5: // ragtapasz: az arcára, puszi
+                flyProp(e, 110, 390, 470, 0, () -> { muse.doAction(MuseView.A_HEARTS); hideLater(10000); });
+                break;
+            case 6: // masni: a fejére
+                flyProp(e, 170, 650, 150, 0, () -> { muse.cheer(false); h.postDelayed(() -> muse.doAction(MuseView.A_HEARTS), 1500); hideLater(15000); });
+                break;
+            case 7: // lufi: felszáll vele
+                flyProp(e, 210, 860, 300, 0, () -> { muse.doAction(MuseView.A_FLY); wiggle("translationY", -px(40), 0, 900, 4300); hideLater(4400); });
+                break;
+            case 8: // labda: pattog, ugrál vele
+                flyProp(e, 160, 830, 900, 0, () -> {
+                    wiggle("translationY", -px(120), 0, 380, 4000);
+                    for (int k = 0; k < 3; k++) h.postDelayed(() -> muse.doAction(MuseView.A_JUMP), 300 + k * 1300L);
+                    hideLater(4100);
+                });
+                break;
+            case 9: // fürdőkád: habfürdő
+                flyProp(e, 330, 511, 900, 0, () -> { muse.doAction(MuseView.A_BUBBLES); h.postDelayed(() -> muse.doAction(MuseView.A_BUBBLES), 4000); hideLater(8000); });
+                break;
+            case 10: // pizsizokni: a lábára
+                flyProp(e, 150, 511, 950, 0, () -> { muse.doAction(MuseView.A_HEARTS); hideLater(10000); });
+                break;
+            case 11: // esernyő: eső helyett hó esik, de ő száraz marad
+                flyProp(e, 300, 511, 40, 0, () -> { muse.doAction(MuseView.A_SNOW); hideLater(7000); });
+                break;
+            case 12: // mesekönyv: figyel, aztán szívecskék
+                flyProp(e, 190, 760, 820, 0, () -> { muse.doAction(MuseView.A_THINK); h.postDelayed(() -> muse.doAction(MuseView.A_HEARTS), 2800); hideLater(6000); });
+                break;
+            case 13: // ágyacska: lefekszik aludni
+                flyProp(e, 330, 511, 930, 0, () -> { muse.goToSleep(); h.postDelayed(() -> muse.cheer(true), 8000); hideLater(8000); });
+                break;
+            default: // éjjeli lámpa: csillagok, aztán elalszik
+                flyProp(e, 190, 880, 720, 0, () -> { muse.doAction(MuseView.A_STARS); h.postDelayed(muse::goToSleep, 2600); h.postDelayed(() -> muse.cheer(true), 10000); hideLater(10000); });
+                break;
+        }
+    }
+
+    /** Az eszköz (emoji) alulról odarepül a kép (1024×1024) egy pontjára, aztán lefut a teendő. */
+    private void flyProp(String emoji, float sizeImg, float ix, float iy, float unused, Runnable arrived) {
+        h.removeCallbacksAndMessages(null);
+        if (propAnim != null) { propAnim.cancel(); propAnim = null; }
+        float[] pt = muse.toView(ix, iy);
+        prop.setText(emoji);
+        prop.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(px(36), sizeImg * pt[2]));
+        prop.setRotation(0);
+        prop.setAlpha(1f);
+        prop.setScaleX(0.4f);
+        prop.setScaleY(0.4f);
+        prop.setVisibility(View.VISIBLE);
+        prop.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        float tx = pt[0] - prop.getMeasuredWidth() / 2f, ty = pt[1] - prop.getMeasuredHeight() / 2f;
+        // a végső helyet a margók adják, így a mozgatások (translation) 0 körül ingadozhatnak
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) prop.getLayoutParams();
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.leftMargin = (int) tx;
+        lp.topMargin = (int) ty;
+        prop.setLayoutParams(lp);
+        prop.setTranslationX(root.getWidth() / 2f - prop.getMeasuredWidth() / 2f - tx);
+        prop.setTranslationY(root.getHeight() - px(150) - ty);
+        prop.animate().translationX(0).translationY(0).scaleX(1).scaleY(1).setDuration(650)
+                .withEndAction(() -> { if (arrived != null) arrived.run(); }).start();
+    }
+
+    private void wiggle(String what, float a, float b, long ms, long total) {
+        if (propAnim != null) propAnim.cancel();
+        propAnim = ObjectAnimator.ofFloat(prop, what, a, b);
+        propAnim.setDuration(ms);
+        propAnim.setRepeatCount(ValueAnimator.INFINITE);
+        propAnim.setRepeatMode(ValueAnimator.REVERSE);
+        propAnim.start();
+        h.postDelayed(() -> { if (propAnim != null) { propAnim.cancel(); propAnim = null; prop.setRotation(0); } }, total);
+    }
+
+    private void hideLater(long ms) {
+        h.postDelayed(() -> prop.animate().alpha(0).setDuration(400).withEndAction(() -> prop.setVisibility(View.GONE)).start(), ms);
+    }
+}

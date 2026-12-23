@@ -138,49 +138,12 @@ public class OverlayService extends Service {
         final float dp = ctx.getResources().getDisplayMetrics().density;
 
         root = new FrameLayout(ctx);
-        final MuseView m = new MuseView(ctx, true);
-        muse = m;
-        root.addView(m, new FrameLayout.LayoutParams(-1, -1));
-
-        // koppintás: aranyos mozdulat (hosszú nyomásra nem bújik el, hogy a gyerek ne zárja be véletlenül)
-        m.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_UP && m.hitsDragon(e.getX(), e.getY())) m.tap();
-            return true;
-        });
-
-        // gombsor: 🌙 alszik/ébred, ♪ tánc, 🎲 Kockakaland, 📖 esti kaland
-        android.widget.LinearLayout bar = new android.widget.LinearLayout(ctx);
-        bar.setGravity(Gravity.CENTER);
-        final TextView moon = roundButton(ctx, "🌙", dp);
-        final TextView dance = roundButton(ctx, "♪", dp);
-        final TextView dice = roundButton(ctx, "🎲", dp);
-        final TextView story = roundButton(ctx, "📖", dp);
-        moon.setOnClickListener(v -> {
-            styleDance(moon, m.toggleSleep(), dp);
-            moon.setText("🌙");
-            styleDance(dance, false, dp);
-            dance.setText("♪");
-        });
-        dance.setOnClickListener(v -> {
-            styleDance(dance, m.toggleDance(), dp);
-            styleDance(moon, false, dp);
-            moon.setText("🌙");
-        });
-        dice.setOnClickListener(v -> showGame(true));
-        story.setOnClickListener(v -> {
+        kek = new KekNezet(ctx, () -> showGame(true), () -> {
             // az esti kaland nem lebeg: Muse elbújik, és megnyílik a mese
             startActivity(new Intent(this, KalandActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             stopSelf();
         });
-        int size = (int) (70 * dp);
-        for (TextView t : new TextView[]{moon, dance, dice, story}) {
-            android.widget.LinearLayout.LayoutParams bl = new android.widget.LinearLayout.LayoutParams(size, size);
-            bl.leftMargin = bl.rightMargin = (int) (10 * dp);
-            bar.addView(t, bl);
-        }
-        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        barLp.bottomMargin = (int) (40 * dp);
-        root.addView(bar, barLp);
+        root.addView(kek.getView(), new FrameLayout.LayoutParams(-1, -1));
 
         // a Kockakaland ugyanebben a lebegő ablakban, a kék nézet fölött
         game = new KockaJatek(ctx, () -> showGame(false));
@@ -227,6 +190,7 @@ public class OverlayService extends Service {
     }
 
     private KockaJatek game;
+    private KekNezet kek;
     private boolean gameShown;
 
     /** Váltás a kék nézet és a Kockakaland között. */
@@ -235,10 +199,12 @@ public class OverlayService extends Service {
         if (game == null) return;
         game.getView().setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);
         if (on) game.resume(); else game.pause();
+        if (!on && kek != null) kek.refresh();
     }
 
     private void removeWindow() {
         if (game != null) { game.destroy(); game = null; }
+        if (kek != null) { kek.destroy(); kek = null; }
         if (root != null && wm != null) {
             try { wm.removeView(root); } catch (Throwable ignored) { }
         }
