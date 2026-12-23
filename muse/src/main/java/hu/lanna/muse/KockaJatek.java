@@ -42,7 +42,7 @@ public class KockaJatek implements SensorEventListener {
             {"🍎", "🍐", "🍌", "🍇", "🍓", "🍒"},   // gyümölcs
             {"🐶", "🐱", "🐰", "🐻", "🐸", "🐷"},   // állat
             {"🚗", "🚌", "🚲", "🚂", "✈️", "🚀"},   // jármű
-            {"⚽", "🧸", "🎈", "🪁", "🎨", "🥁"},   // játék
+            {"⚽", "🧸", "🎈", "🎺", "🎨", "🥁"},   // játék
     };
     private static final int TW_ETETES = 0, TW_CSALO = 1, TW_KOCKAVALASZTO = 2;
     private static final int TEAL_DARK = 0xFF145E57, CREAM = 0xFFFFF8E6;
