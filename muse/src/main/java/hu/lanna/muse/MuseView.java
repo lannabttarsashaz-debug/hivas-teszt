@@ -380,6 +380,7 @@ public class MuseView extends View {
             drawPose(c, pose, blinking, true);
         }
         if (sleeping) drawZzz(c, t);
+        drawHeld(c, t);
         drawFront(c, p, t);
         if (dancing) drawNotesLoop(c, now);
         c.restore();
@@ -388,6 +389,39 @@ public class MuseView extends View {
 
         c.restore();
         postInvalidateOnAnimation();
+    }
+
+    // ------------------------------------------------------------ ajándék a kezében
+
+    private Bitmap held;
+    private boolean heldFramed;
+    private final RectF heldRect = new RectF();
+    private final Paint heldPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+    /** Egy ajándékot tart, ami minden mozdulatnál vele mozog (null = leteszi). A jelenetképek fehér keretet kapnak. */
+    public void setHeld(Bitmap b, boolean framed) { held = b; heldFramed = framed; invalidate(); }
+
+    /** A nézet egy pontja a tartott ajándékon van-e. */
+    public boolean hitsHeld(float x, float y) {
+        if (held == null) return false;
+        float[] a = toView(heldRect.left, heldRect.top), b = toView(heldRect.right, heldRect.bottom);
+        return x >= a[0] && x <= b[0] && y >= a[1] && y <= b[1];
+    }
+
+    private void drawHeld(Canvas c, float t) {
+        if (held == null) return;
+        float k = (heldFramed ? 360f : 400f) / Math.max(held.getWidth(), held.getHeight());
+        float hw = held.getWidth() * k / 2, hh = held.getHeight() * k / 2, x = 770, y = 760;
+        heldRect.set(x - hw, y - hh, x + hw, y + hh);
+        c.save();
+        c.rotate((float) Math.sin(t * 1.7) * 4 + (heldFramed ? 5 : 0), x, y);
+        if (heldFramed) {
+            heldPaint.setColor(0xFFFFFFFF);
+            c.drawRoundRect(x - hw - 14, y - hh - 14, x + hw + 14, y + hh + 14, 22, 22, heldPaint);
+        }
+        heldPaint.setColor(0xFFFFFFFF);
+        c.drawBitmap(held, null, heldRect, heldPaint);
+        c.restore();
     }
 
     private static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }

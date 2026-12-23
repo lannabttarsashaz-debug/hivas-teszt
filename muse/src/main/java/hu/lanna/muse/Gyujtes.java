@@ -4,33 +4,35 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * Anna gyűjteménye: csillagok (5 csillag = egy új gondoskodó eszköz) és almák (etetéshez).
+ * Anna gyűjteménye: csillagok (5 csillag = egy ajándék, amit a ChatGPT rajzol, lásd Ajandek) és almák (etetéshez).
  * A kék nézet és a Kockakaland ugyanezt használja.
  */
 final class Gyujtes {
     private Gyujtes() {}
 
+    /** A régi eszközök: újat már nem lehet nyerni belőlük, de amit Anna megszerzett, az megmaradt. */
     static final String[] EMOJI = {"🪮", "🧼", "🪥", "🍼", "🧸", "🩹", "🎀", "🎈", "⚽", "🛁", "🧦", "☂️", "📖", "🛏️", "🌙"};
-    static final String[] NEV = {"fésű", "szappan", "fogkefe", "cumisüveg", "plüssmaci", "ragtapasz", "masni", "lufi",
-            "labda", "fürdőkád", "pizsizokni", "esernyő", "mesekönyv", "ágyacska", "éjjeli lámpa"};
-    static final int PER = 5, ALL = EMOJI.length;
+    static final int PER = 5;
 
     private static SharedPreferences p(Context c) { return c.getSharedPreferences("gyujtes", Context.MODE_PRIVATE); }
 
     static int stars(Context c) { return p(c).getInt("stars", 0); }
-    static int tools(Context c) { return Math.min(ALL, stars(c) / PER); }
-    static boolean hatched(Context c) { return stars(c) >= ALL * PER; }
-    /** Hány csillag van már meg a következő eszközből (0..4). */
-    static int starsTowardNext(Context c) { return hatched(c) ? PER : stars(c) % PER; }
 
-    /** Egy csillag. Visszaadja az ezzel megszerzett eszköz számát, különben -1-et (az utolsóval a tojás is kikel). */
-    static int addStar(Context c) {
-        int before = stars(c);
-        if (before >= ALL * PER) return -1;
-        int now = before + 1;
+    /** Hány régi eszközt nyert meg Anna az ajándékok bevezetése előtt. */
+    static int regi(Context c) {
+        if (!p(c).contains("regi")) p(c).edit().putInt("regi", Math.min(EMOJI.length, stars(c) / PER)).apply();
+        return p(c).getInt("regi", 0);
+    }
+
+    /** Hány csillag van már meg a következő ajándékból (0..4). */
+    static int starsTowardNext(Context c) { return stars(c) % PER; }
+
+    /** Egy csillag. Igaz, ha ezzel megvan az ötödik, vagyis ajándék jár. */
+    static boolean addStar(Context c) {
+        regi(c); // előbb rögzítsük, mi volt meg a régi eszközökből
+        int now = stars(c) + 1;
         p(c).edit().putInt("stars", now).apply();
-        if (now % PER == 0) return now / PER - 1;
-        return -1;
+        return now % PER == 0;
     }
 
     static int apples(Context c) { return p(c).getInt("apples", 0); }
@@ -42,16 +44,12 @@ final class Gyujtes {
         return true;
     }
 
-    /** A Kockakalandban látható kis jelző: a következő eszköz és 5 csillaghely, plusz az almák. */
-    static String progress(Context c) {
+    /** A Kockakalandban látható kis jelző: 5 csillaghely a következő ajándékig, plusz az almák. */
+    static String progress(Context c) { return "🎁 " + csillagok(c) + "   🍎 " + apples(c); }
+
+    static String csillagok(Context c) {
         StringBuilder sb = new StringBuilder();
-        if (hatched(c)) sb.append("🐣 ⭐⭐⭐⭐⭐");
-        else {
-            sb.append(EMOJI[tools(c)]).append(' ');
-            int k = starsTowardNext(c);
-            for (int i = 0; i < PER; i++) sb.append(i < k ? "⭐" : "☆");
-        }
-        sb.append("   🍎 ").append(apples(c));
+        for (int i = 0, k = starsTowardNext(c); i < PER; i++) sb.append(i < k ? "⭐" : "☆");
         return sb.toString();
     }
 }

@@ -161,6 +161,7 @@ public class OverlayService extends Service {
             boolean on = Intent.ACTION_SCREEN_ON.equals(i.getAction());
             if (game != null && screen == GAME) { if (on) game.resume(); else game.pause(); }
             if (rutin != null) { if (on) rutin.resume(); else rutin.pause(); }
+            if (reteg != null && screen != RUTIN) { if (on) reteg.indul(screen == GAME); else reteg.megall(); }
             if (on) scheduleRutin();
         }
     };
@@ -218,6 +219,15 @@ public class OverlayService extends Service {
         game = new KockaJatek(ctx, () -> showScreen(KEK));
         game.getView().setVisibility(View.GONE);
         root.addView(game.getView(), new FrameLayout.LayoutParams(-1, -1));
+        reteg = new AjandekReteg(ctx, new AjandekReteg.Gazda() {
+            @Override public void ajandekUzenet(String s) {
+                if (kek != null) kek.ajandekUzenet(s);
+                if (game != null) game.ajandekUzenet(s);
+            }
+            @Override public void ajandekOrom() { if (screen == GAME) game.ajandekOrom(); else kek.ajandekOrom(); }
+        });
+        root.addView(reteg, new FrameLayout.LayoutParams(-1, -1));
+        reteg.setElevation(20 * ctx.getResources().getDisplayMetrics().density);
         showScreen(screen); // kijelzőváltás után ott folytatja
 
         lp = new WindowManager.LayoutParams(
@@ -247,6 +257,7 @@ public class OverlayService extends Service {
     private Context windowCtx;
     private KekNezet kek;
     private KockaJatek game;
+    private AjandekReteg reteg; // ajándékok a kék nézet és a játék fölött
     private RutinNezet rutin; // csak addig létezik, amíg látszik
 
     /** Váltás a kék nézet, a Kockakaland és az esti rutin között; ami nem látszik, nem is rajzol. */
@@ -263,6 +274,7 @@ public class OverlayService extends Service {
         game.getView().setVisibility(s == GAME ? View.VISIBLE : View.GONE);
         if (s == GAME) game.resume(); else game.pause();
         if (s == KEK) kek.refresh();
+        if (s == RUTIN) reteg.megall(); else reteg.indul(s == GAME); // az esti rutint ne zavarja meg
     }
 
     private void closeRutin() {
@@ -275,6 +287,7 @@ public class OverlayService extends Service {
     private void removeWindow() {
         visible = false;
         closeRutin();
+        if (reteg != null) { reteg.megall(); reteg = null; }
         if (game != null) { game.destroy(); game = null; }
         if (kek != null) { kek.destroy(); kek = null; }
         if (root != null && wm != null) {

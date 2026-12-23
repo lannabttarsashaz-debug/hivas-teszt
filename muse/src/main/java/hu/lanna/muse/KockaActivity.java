@@ -8,12 +8,21 @@ import android.view.View;
 public class KockaActivity extends Activity {
 
     private KockaJatek game;
+    private AjandekReteg reteg;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         game = new KockaJatek(this, this::finish);
-        setContentView(game.getView());
+        android.widget.FrameLayout f = new android.widget.FrameLayout(this);
+        f.addView(game.getView());
+        reteg = new AjandekReteg(this, new AjandekReteg.Gazda() {
+            @Override public void ajandekUzenet(String s) { game.ajandekUzenet(s); }
+            @Override public void ajandekOrom() { game.ajandekOrom(); }
+        });
+        f.addView(reteg);
+        reteg.setElevation(20 * getResources().getDisplayMetrics().density);
+        setContentView(f);
     }
 
     @Override
@@ -26,12 +35,14 @@ public class KockaActivity extends Activity {
         super.onResume();
         hideBars();
         game.resume();
+        reteg.indul(true);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         game.pause();
+        reteg.megall();
     }
 
     @Override

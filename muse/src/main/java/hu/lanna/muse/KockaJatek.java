@@ -102,6 +102,7 @@ public class KockaJatek implements SensorEventListener {
 
         // ---- színpad: nagy sárkány + kocka; a sarkokban két kicsi gomb
         stage = new FrameLayout(ctx);
+        stage.setClipChildren(false); // a félretolt sárkány szivárványa se legyen levágva
         muse = new MuseView(ctx, false);
         muse.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_UP && muse.hitsDragon(e.getX(), e.getY())) muse.tap();
@@ -114,7 +115,8 @@ public class KockaJatek implements SensorEventListener {
         TextView back = circle("‹", 26);
         back.setOnClickListener(v -> onBack.run());
         FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(px(42), px(42), Gravity.TOP | Gravity.START);
-        bl.leftMargin = bl.topMargin = px(12);
+        bl.leftMargin = px(12);
+        bl.topMargin = px(40); // az állapotsor alatt, különben nem lehet megnyomni
         stage.addView(back, bl);
         soundBtn = circle(soundOn ? "🔊" : "🔇", 17);
         soundBtn.setOnClickListener(v -> {
@@ -123,7 +125,8 @@ public class KockaJatek implements SensorEventListener {
             soundBtn.setText(soundOn ? "🔊" : "🔇");
         });
         FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(px(42), px(42), Gravity.TOP | Gravity.END);
-        sl.rightMargin = sl.topMargin = px(12);
+        sl.rightMargin = px(12);
+        sl.topMargin = px(40);
         stage.addView(soundBtn, sl);
         gauge = new TextView(ctx);
         gauge.setTextSize(16);
@@ -133,7 +136,7 @@ public class KockaJatek implements SensorEventListener {
         gauge.setPadding(px(12), px(4), px(12), px(4));
         gauge.setBackground(round(0xCCFFF8E6, 0x99F2B630, 20));
         FrameLayout.LayoutParams gl = new FrameLayout.LayoutParams(-2, px(40), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        gl.topMargin = px(13);
+        gl.topMargin = px(41);
         stage.addView(gauge, gl);
         updateGauge();
         col.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -248,7 +251,22 @@ public class KockaJatek implements SensorEventListener {
     }
 
     /** A ChatGPT-nek szóló sor: mi történik, és mit mond a kis sárkány. */
-    private void say(String s) { chat.setText("🐉 " + s); }
+    private String lastSay = "", gift; // gift: amíg a ChatGPT ajándékot rajzol, ez is ott áll az üzenetben
+
+    private void say(String s) {
+        lastSay = s;
+        chat.setMaxLines(gift == null ? 2 : 8);
+        chat.setText("🐉 " + s + (gift == null ? "" : "\n" + gift));
+    }
+
+    /** Az ajándékréteg üzenete a ChatGPT-nek (null = nincs). */
+    public void ajandekUzenet(String s) {
+        if (java.util.Objects.equals(s, gift)) return;
+        gift = s;
+        say(lastSay);
+    }
+
+    public void ajandekOrom() { lastSay = "Játszhattok tovább!"; muse.doAction(MuseView.A_CHEER); }
 
     private void saveSkills() { prefs.edit().putInt("skillCount", skillCount).putInt("skillAdd", skillAdd).apply(); }
 
@@ -670,12 +688,12 @@ public class KockaJatek implements SensorEventListener {
 
     /**
      * Jutalom: összeadás, számolás és párbaj végén csillag; fejtörőért alma, és minden 2. után csillag is.
-     * 5 csillagonként új gondoskodó eszköz.
+     * 5 csillagonként ajándék, amit a ChatGPT rajzol.
      */
     private String reward() {
         if (mode != M_FEJTORO) return giveStar();
         Gyujtes.addApple(ctx);
-        boolean star = ++ticks[mode] % 2 == 0 && !Gyujtes.hatched(ctx);
+        boolean star = ++ticks[mode] % 2 == 0;
         if (star) giveStar(); else pulse();
         return star ? " Kapott egy almát és egy csillagot! 🍎⭐" : " Kapott egy almát! 🍎";
     }
@@ -683,23 +701,13 @@ public class KockaJatek implements SensorEventListener {
     /** Minden „every”-edik alkalommal csillag (szabad dobás, párbaj körök). */
     private String starEvery(int every) { return ++ticks[mode] % every == 0 ? giveStar() : ""; }
 
-    /** Csillag; ha már mind megvan, akkor alma. Visszaadja, mit írjon ki a ChatGPT-nek. */
+    /** Csillag; az ötödiknél ajándék. Visszaadja, mit írjon ki a ChatGPT-nek. */
     private String giveStar() {
-        if (Gyujtes.hatched(ctx)) {
-            Gyujtes.addApple(ctx);
-            pulse();
-            return " Már minden csillag megvan, ezért egy almát kapott! 🍎";
-        }
-        int got = Gyujtes.addStar(ctx);
-        if (got >= 0) {
+        boolean won = Gyujtes.addStar(ctx);
+        if (won) {
             celebrating = true;
-            long end = 1400 + PARTY_MS;
-            partyHandler.postDelayed(() -> celebrate(got), 1400);
-            if (Gyujtes.hatched(ctx)) { // az utolsó eszköz után a tojás is kikel
-                partyHandler.postDelayed(() -> celebrate(Gyujtes.ALL), end);
-                end += PARTY_MS;
-            }
-            partyHandler.postDelayed(() -> celebrating = false, end);
+            partyHandler.postDelayed(this::celebrate, 1400);
+            partyHandler.postDelayed(() -> celebrating = false, 1400 + PARTY_MS);
         }
         pulse();
         return " Kapott egy csillagot! ⭐";
@@ -715,22 +723,24 @@ public class KockaJatek implements SensorEventListener {
 
     private void updateGauge() { gauge.setText(Gyujtes.progress(ctx)); }
 
-    /** Új eszköz (vagy a tojás kikelt): nagy ünneplés a képernyő közepén. */
-    private void celebrate(int idx) {
-        boolean egg = idx >= Gyujtes.ALL;
-        final TextView big = new TextView(ctx);
-        big.setText(egg ? "🐣" : Gyujtes.EMOJI[idx]);
-        big.setTextSize(130);
-        big.setGravity(Gravity.CENTER);
-        big.setBackgroundColor(0x66FFF3C4);
+    /** Megvan az 5 csillag: nagy ünneplés, és kezdődik a várakozás az ajándékra. */
+    private void celebrate() {
+        final FrameLayout big = new FrameLayout(ctx);
+        big.setBackgroundColor(0x88FFF3C4);
+        int size = (int) (Math.min(root.getWidth(), root.getHeight()) * 0.7f);
+        for (int r : new int[]{R.drawable.aj_doboz, R.drawable.aj_fedel}) {
+            android.widget.ImageView i = new android.widget.ImageView(ctx);
+            i.setImageResource(r);
+            big.addView(i, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        }
         big.setScaleX(0.1f);
         big.setScaleY(0.1f);
         root.addView(big, new FrameLayout.LayoutParams(-1, -1));
         big.animate().scaleX(1).scaleY(1).rotation(360).setDuration(900).start();
         play(sSzint, 1f);
         muse.doAction(MuseView.A_RAINBOW);
-        say(egg ? "Megvan mind a 15 eszköz! Kikelt a sárkánytojás: a kis sárkánynak lett egy bébi barátja!"
-                : "Anna megszerezte az új eszközt: " + Gyujtes.NEV[idx] + "! A kék nézetben a 🧰 gombnál tudja használni a kis sárkányon.");
+        say("Anna összegyűjtötte az 5 csillagot, ajándékot nyert!");
+        Ajandek.nyert(ctx);
         partyHandler.postDelayed(() -> big.animate().alpha(0).scaleX(0.3f).scaleY(0.3f).setDuration(450).start(), 3200);
         partyHandler.postDelayed(() -> root.removeView(big), PARTY_MS - 100);
     }

@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,6 +19,7 @@ import android.widget.TextView;
 public class SetupActivity extends Activity {
 
     private LinearLayout box;
+    private boolean lebegett;
     private float dp;
 
     @Override
@@ -30,7 +32,17 @@ public class SetupActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (OverlayService.visible) { // a lebegő sárkány addig elbújik, bezáráskor visszajön
+            lebegett = true;
+            startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_HIDE));
+        }
         build();
+    }
+
+    @Override
+    public void finish() {
+        if (lebegett && MainActivity.canFloat(this)) startForegroundService(new Intent(this, OverlayService.class));
+        super.finish();
     }
 
     private void build() {
@@ -49,6 +61,24 @@ public class SetupActivity extends Activity {
         button("Esti rutin ⏳", () -> startActivity(new Intent(this, RutinActivity.class)));
         button("Esti rutin szerkesztése ✏️", () -> startActivity(new Intent(this, RutinSzerkeszto.class)));
         button("Kockakaland 🎲", () -> startActivity(new Intent(this, KockaActivity.class)));
+
+        head("Ajándékok a ChatGPT-től 🎁");
+        text("A Drive mappát átadó webcím (Apps Script, a vége /exec):", 14, 0xFFE6DDF7);
+        EditText cim = field(Ajandek.cim(this), 1);
+        box.addView(cim);
+        TextView all = text(Ajandek.allapot.isEmpty() ? (Ajandek.cim(this).isEmpty() ? "Még nincs összekötve." : "Webcím megadva.") : Ajandek.allapot, 14, 0xFF8CE99A);
+        button("Mentés és kipróbálás", () -> {
+            String s = cim.getText().toString().trim();
+            if (!s.startsWith("https://script.google.com/")) { all.setText("Ez nem Apps Script webcím: https://script.google.com/ kezdetűnek kell lennie."); return; }
+            Ajandek.setCim(this, s);
+            all.setText("Letöltöm a képeket…");
+            Ajandek.szinkron(this, () -> all.setText(Ajandek.allapot));
+        });
+        text("Amit nyeréskor a ChatGPT kiírva lát:", 14, 0xFFE6DDF7);
+        EditText ker = field(Ajandek.keres(this), 4);
+        box.addView(ker);
+        button("Üzenet mentése", () -> { Ajandek.setKeres(this, ker.getText().toString()); toastText("Elmentve."); });
+        if (Ajandek.var(this) > 0) button("Várt ajándék törlése (" + Ajandek.var(this) + ")", () -> { Ajandek.elvet(this); build(); });
 
         head("Lebegés más appok fölött");
         android.content.SharedPreferences prefs = getSharedPreferences("muse", MODE_PRIVATE);
@@ -76,6 +106,19 @@ public class SetupActivity extends Activity {
         if (OverlayService.lastError != null) text(OverlayService.lastError, 12, 0xFFFFB3B3);
 
         setContentView(sv);
+    }
+
+    private EditText field(String value, int lines) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setTextSize(14);
+        e.setTextColor(0xFF261C4F);
+        e.setBackgroundColor(0xFFFFFFFF);
+        int p = (int) (10 * dp);
+        e.setPadding(p, p, p, p);
+        e.setSaveEnabled(false);
+        if (lines == 1) e.setSingleLine(true); else { e.setMinLines(lines); e.setGravity(android.view.Gravity.TOP); }
+        return e;
     }
 
     private void head(String s) {

@@ -3,7 +3,7 @@ package hu.lanna.muse;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Typeface;
+import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,13 +14,18 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+
+import java.util.Collections;
+import java.util.List;
 
 /**
  * A kék, csillagos nézet (az appban és a lebegő ablakban is ez van).
  * Alul: 🌙 alvás, ♪ tánc, 🎲 Kockakaland, ⏳ esti rutin.
- * Fent: 🍎 almakosár (etetés), 🧰 eszköztár és gyűjtőtábla (gondoskodás).
+ * Fent: 🍎 almakosár (etetés), 🧰 kincsesláda a megnyert ajándékokkal.
  */
 public class KekNezet {
 
@@ -30,7 +35,9 @@ public class KekNezet {
     private final TextView moon, dance, appleBtn, prop;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final float dp;
+    private final LinearLayout bar;
     private FrameLayout panel;
+    private View nezo;
     private ObjectAnimator propAnim;
     private boolean appleFlying;  // egyszerre egy alma repül
     private long eatingUntil;
@@ -41,7 +48,9 @@ public class KekNezet {
         root = new FrameLayout(ctx);
         muse = new MuseView(ctx, true);
         muse.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_UP && muse.hitsDragon(e.getX(), e.getY())) muse.tap();
+            if (e.getActionMasked() != MotionEvent.ACTION_UP) return true;
+            if (muse.hitsHeld(e.getX(), e.getY())) muse.setHeld(null, false); // a kezében lévő ajándékra bökve leteszi
+            else if (muse.hitsDragon(e.getX(), e.getY())) muse.tap();
             return true;
         });
         root.addView(muse, new FrameLayout.LayoutParams(-1, -1));
@@ -53,7 +62,7 @@ public class KekNezet {
         root.addView(prop, new FrameLayout.LayoutParams(-2, -2));
 
         // gombsor alul
-        LinearLayout bar = new LinearLayout(ctx);
+        bar = new LinearLayout(ctx);
         bar.setGravity(Gravity.CENTER);
         moon = button("🌙", 28);
         dance = button("♪", 28);
@@ -117,8 +126,14 @@ public class KekNezet {
     /** Frissíti az almák számát (pl. a Kockakaland után). */
     public void refresh() { appleBtn.setText("🍎 " + Gyujtes.apples(ctx)); }
 
+    /** Az ajándékréteg üzenetsávja alul van: a gombok addig feljebb csúsznak. */
+    public void ajandekUzenet(String s) { bar.setTranslationY(s == null ? 0 : -px(70)); }
+
+    public void ajandekOrom() { if (!muse.isSleepLocked()) muse.doAction(MuseView.A_CHEER); }
+
     /** Vissza gomb: bezárja a táblát, ha nyitva van. */
     public boolean back() {
+        if (nezo != null) { closeNezo(); return true; }
         if (panel != null) { closeBoard(); return true; }
         return false;
     }
@@ -193,87 +208,143 @@ public class KekNezet {
                         appleBtn.animate().translationX(0).setDuration(60).start()).start()).start();
     }
 
-    // ------------------------------------------------------------ gyűjtőtábla és eszközök
+    // ------------------------------------------------------------ kincsesláda
 
     private void openBoard() {
         if (panel != null) return;
         panel = new FrameLayout(ctx);
-        panel.setBackgroundColor(0xAA0E0820);
-        panel.setOnClickListener(v -> closeBoard());
+        panel.setBackgroundColor(0xF01B1038);
+        panel.setClickable(true);
+        ScrollView sv = new ScrollView(ctx);
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(px(14), px(14), px(14), px(16));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF2B1F5C);
-        bg.setCornerRadius(px(26));
-        bg.setStroke(px(2), 0xFFD8B76A);
-        box.setBackground(bg);
-        box.setOnClickListener(v -> { });
+        box.setPadding(px(12), px(44), px(12), px(40));
+        sv.addView(box);
 
-        TextView close = new TextView(ctx);
-        close.setText("✖️");
-        close.setTextSize(20);
-        close.setGravity(Gravity.END);
-        close.setOnClickListener(v -> closeBoard());
-        box.addView(close, new LinearLayout.LayoutParams(-1, -2));
+        // a következő ajándék doboza a csillagokkal
+        LinearLayout next = new LinearLayout(ctx);
+        next.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout gift = new FrameLayout(ctx);
+        for (int r : new int[]{R.drawable.aj_doboz, R.drawable.aj_fedel}) {
+            ImageView i = new ImageView(ctx);
+            i.setImageResource(r);
+            gift.addView(i, new FrameLayout.LayoutParams(-1, -1));
+        }
+        next.addView(gift, new LinearLayout.LayoutParams(px(64), px(64)));
+        TextView st = new TextView(ctx);
+        st.setText(Gyujtes.csillagok(ctx));
+        st.setTextSize(24);
+        st.setTextColor(0xFFFFE27A);
+        st.setPadding(px(10), 0, 0, 0);
+        next.addView(st);
+        box.addView(next, new LinearLayout.LayoutParams(-2, px(76)));
 
-        int have = Gyujtes.tools(ctx), toward = Gyujtes.starsTowardNext(ctx);
+        // az ajándékok nagy képeken, a legújabb elöl
+        List<Ajandek.Kep> l = Ajandek.lista(ctx);
+        Collections.sort(l, (a, b) -> Long.compare(b.ido, a.ido));
+        int w = root.getWidth() > 0 ? root.getWidth() : ctx.getResources().getDisplayMetrics().widthPixels;
+        int cols = Math.max(2, w / px(210)), size = (w - px(24)) / cols - px(12);
         GridLayout grid = new GridLayout(ctx);
-        grid.setColumnCount(5);
-        for (int i = 0; i < Gyujtes.ALL; i++) {
-            final int k = i;
-            LinearLayout cell = new LinearLayout(ctx);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER);
-            TextView t = new TextView(ctx);
-            t.setText(Gyujtes.EMOJI[i]);
-            t.setTextSize(32);
-            t.setGravity(Gravity.CENTER);
+        grid.setColumnCount(cols);
+        for (Ajandek.Kep k : l) {
+            if (k.uj) continue; // a kibontatlan maradjon meglepetés
+            ImageView im = new ImageView(ctx);
+            im.setImageBitmap(Ajandek.kep(ctx, k, true));
+            im.setScaleType(k.atlatszo ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             GradientDrawable cb = new GradientDrawable();
-            cb.setCornerRadius(px(16));
-            cell.addView(t, new LinearLayout.LayoutParams(px(58), px(58)));
-            TextView st = new TextView(ctx);
-            st.setTextSize(8);
-            st.setGravity(Gravity.CENTER);
-            if (i < have) {
-                cb.setColor(0xFF4A3B8C);
-                cb.setStroke(px(2), 0xFFFFD45A);
-                cell.setOnClickListener(v -> { closeBoard(); useTool(k); });
-            } else if (i == have) { // erre gyűjt most: halványan látszik, alatta a csillagai
-                cb.setColor(0x553D2A6B);
-                cb.setStroke(px(2), 0x99D8B76A);
-                t.setAlpha(0.45f);
-                StringBuilder sb = new StringBuilder();
-                for (int s = 0; s < Gyujtes.PER; s++) sb.append(s < toward ? "⭐" : "☆");
-                st.setText(sb.toString());
-                st.setTextColor(0xFFFFE27A);
-            } else {
-                cb.setColor(0x332A1F55);
-                t.setAlpha(0.15f);
-            }
-            cell.setBackground(cb);
-            cell.addView(st, new LinearLayout.LayoutParams(-2, px(14)));
+            cb.setColor(0xFF4A3B8C);
+            cb.setCornerRadius(px(22));
+            im.setBackground(cb);
+            im.setClipToOutline(true);
+            FrameLayout cell = new FrameLayout(ctx);
+            GradientDrawable fr = new GradientDrawable();
+            fr.setColor(0xFFFFD45A);
+            fr.setCornerRadius(px(25));
+            cell.setBackground(fr);
+            cell.setPadding(px(3), px(3), px(3), px(3));
+            cell.addView(im, new FrameLayout.LayoutParams(-1, -1));
+            cell.setContentDescription(AjandekReteg.nev(k));
+            cell.setOnClickListener(v -> openGift(k));
             GridLayout.LayoutParams gp = new GridLayout.LayoutParams();
-            gp.setMargins(px(4), px(4), px(4), px(4));
+            gp.width = gp.height = size;
+            gp.setMargins(px(6), px(6), px(6), px(6));
             grid.addView(cell, gp);
         }
-        box.addView(grid);
+        box.addView(grid, new LinearLayout.LayoutParams(-2, -2));
 
-        // a nagy cél: a tojás
-        TextView egg = new TextView(ctx);
-        boolean hatched = Gyujtes.hatched(ctx);
-        egg.setText(hatched ? "🐣" : "🥚");
-        egg.setTextSize(48);
-        egg.setGravity(Gravity.CENTER);
-        egg.setAlpha(hatched ? 1f : 0.5f);
-        egg.setPadding(0, px(8), 0, 0);
-        if (hatched) egg.setOnClickListener(v -> { closeBoard(); muse.doAction(MuseView.A_RAINBOW); });
-        box.addView(egg, new LinearLayout.LayoutParams(-1, -2));
+        // amit az ajándékok előtt nyert: egy kisebb sorban megmaradt
+        int regi = Gyujtes.regi(ctx);
+        if (regi > 0) {
+            GridLayout old = new GridLayout(ctx);
+            old.setColumnCount(Math.max(5, w / px(76)));
+            old.setPadding(0, px(14), 0, 0);
+            for (int i = 0; i < regi; i++) {
+                final int k = i;
+                TextView t = new TextView(ctx);
+                t.setText(Gyujtes.EMOJI[i]);
+                t.setTextSize(28);
+                t.setGravity(Gravity.CENTER);
+                t.setTextColor(0xFFFFFFFF);
+                GradientDrawable cb = new GradientDrawable();
+                cb.setColor(0xFF4A3B8C);
+                cb.setCornerRadius(px(16));
+                t.setBackground(cb);
+                t.setOnClickListener(v -> { closeBoard(); useTool(k); });
+                GridLayout.LayoutParams gp = new GridLayout.LayoutParams();
+                gp.width = gp.height = px(56);
+                gp.setMargins(px(4), px(4), px(4), px(4));
+                old.addView(t, gp);
+            }
+            box.addView(old, new LinearLayout.LayoutParams(-2, -2));
+        }
 
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
-        panel.addView(box, bp);
+        panel.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        TextView close = button("✕", 22);
+        close.setOnClickListener(v -> closeBoard());
+        FrameLayout.LayoutParams xp = new FrameLayout.LayoutParams(px(54), px(54), Gravity.TOP | Gravity.END);
+        xp.topMargin = px(44);
+        xp.rightMargin = px(16);
+        panel.addView(close, xp);
         root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+        panel.setElevation(px(8));
+    }
+
+    /** Egy ajándék nagyban; a kis sárkány gombbal odaadható neki. */
+    private void openGift(Ajandek.Kep k) {
+        Bitmap b = Ajandek.kep(ctx, k, false);
+        if (b == null || nezo != null) return;
+        FrameLayout f = new FrameLayout(ctx);
+        f.addView(new KepNezo(ctx, b, k.atlatszo, null, this::closeNezo), new FrameLayout.LayoutParams(-1, -1));
+        TextView give = button("🐉", 38);
+        style(give, true);
+        give.setOnClickListener(v -> {
+            closeNezo();
+            closeBoard();
+            stopTool();
+            resetButtons();
+            if (muse.isSleepLocked()) muse.toggleSleep();
+            muse.setHeld(b, !k.atlatszo);
+            muse.doAction(MuseView.A_HEARTS);
+        });
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(px(84), px(84), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        gp.bottomMargin = px(56);
+        f.addView(give, gp);
+        TextView name = new TextView(ctx); // a ChatGPT-nek és a szülőnek
+        name.setText("🎁 Anna ezt az ajándékot nézi: " + AjandekReteg.nev(k));
+        name.setTextSize(13);
+        name.setTextColor(0xFFFFFFFF);
+        name.setBackgroundColor(0xFF2A1B4D);
+        name.setPadding(px(12), px(7), px(12), px(9));
+        f.addView(name, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        nezo = f;
+        root.addView(f, new FrameLayout.LayoutParams(-1, -1));
+        f.setElevation(px(10));
+    }
+
+    private void closeNezo() {
+        if (nezo != null) root.removeView(nezo);
+        nezo = null;
     }
 
     private void closeBoard() {
@@ -281,6 +352,8 @@ public class KekNezet {
         root.removeView(panel);
         panel = null;
     }
+
+    // ------------------------------------------------------------ régi eszközök
 
     /** Egy eszköz használata: odarepül a kis sárkányhoz, és ő reagál rá. */
     private void useTool(int i) {

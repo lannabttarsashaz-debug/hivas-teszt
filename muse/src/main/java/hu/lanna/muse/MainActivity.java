@@ -13,6 +13,7 @@ import android.view.WindowManager;
 public class MainActivity extends Activity {
 
     private KekNezet kek;
+    private AjandekReteg reteg;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -28,7 +29,15 @@ public class MainActivity extends Activity {
         kek = new KekNezet(this,
                 () -> startActivity(new Intent(this, KockaActivity.class)),
                 () -> startActivity(new Intent(this, RutinActivity.class)));
-        setContentView(kek.getView());
+        android.widget.FrameLayout f = new android.widget.FrameLayout(this);
+        f.addView(kek.getView());
+        reteg = new AjandekReteg(this, new AjandekReteg.Gazda() {
+            @Override public void ajandekUzenet(String s) { kek.ajandekUzenet(s); }
+            @Override public void ajandekOrom() { kek.ajandekOrom(); }
+        });
+        f.addView(reteg);
+        reteg.setElevation(20 * getResources().getDisplayMetrics().density);
+        setContentView(f);
         if (getIntent().getBooleanExtra("dance", false)) kek.startDance();
     }
 
@@ -70,7 +79,13 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideBars();
-        if (kek != null) kek.refresh();
+        if (kek != null) { kek.refresh(); reteg.indul(false); }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (reteg != null) reteg.megall();
     }
 
     @SuppressWarnings("deprecation")
