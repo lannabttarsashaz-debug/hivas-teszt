@@ -10,26 +10,17 @@ import android.content.SharedPreferences;
 final class Gyujtes {
     private Gyujtes() {}
 
-    /** A régi eszközök: újat már nem lehet nyerni belőlük, de amit Anna megszerzett, az megmaradt. */
-    static final String[] EMOJI = {"🪮", "🧼", "🪥", "🍼", "🧸", "🩹", "🎀", "🎈", "⚽", "🛁", "🧦", "☂️", "📖", "🛏️", "🌙"};
     static final int PER = 5;
 
     private static SharedPreferences p(Context c) { return c.getSharedPreferences("gyujtes", Context.MODE_PRIVATE); }
 
     static int stars(Context c) { return p(c).getInt("stars", 0); }
 
-    /** Hány régi eszközt nyert meg Anna az ajándékok bevezetése előtt. */
-    static int regi(Context c) {
-        if (!p(c).contains("regi")) p(c).edit().putInt("regi", Math.min(EMOJI.length, stars(c) / PER)).apply();
-        return p(c).getInt("regi", 0);
-    }
-
     /** Hány csillag van már meg a következő ajándékból (0..4). */
     static int starsTowardNext(Context c) { return stars(c) % PER; }
 
     /** Egy csillag. Igaz, ha ezzel megvan az ötödik, vagyis ajándék jár. */
     static boolean addStar(Context c) {
-        regi(c); // előbb rögzítsük, mi volt meg a régi eszközökből
         int now = stars(c) + 1;
         p(c).edit().putInt("stars", now).apply();
         return now % PER == 0;
