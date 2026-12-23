@@ -415,9 +415,10 @@ public class KockaJatek implements SensorEventListener {
     private void allCounted(int n) {
         if (mode == M_DOBAS) {
             almak.showDigit(n);
-            say(n + "! Ennyi alma van. Anna újra dobhat.");
+            say(n + "! Ennyi alma van. Anna újra dobhat." + (ticks[mode] % 2 == 1 ? " Kapott egy csillagot! ⭐" : ""));
             muse.doAction(n == 6 ? MuseView.A_STARS : rnd.nextBoolean() ? MuseView.A_HEARTS : MuseView.A_JUMP);
             play(sJo, 0.6f);
+            starEvery(2);
             busy = false;
             invite();
         } else if (mode == M_OSSZEADAS) {
@@ -488,6 +489,7 @@ public class KockaJatek implements SensorEventListener {
             }, 1600);
         }
         duelLabels();
+        starEvery(2);
         busy = false;
         invite();
     }
@@ -646,13 +648,31 @@ public class KockaJatek implements SensorEventListener {
         reward();
     }
 
-    /** Fejtörőért alma, minden másért csillag; 5 csillagonként új gondoskodó eszköz. */
+    private final int[] ticks = new int[5];
+
+    /**
+     * Jutalom: összeadás, számolás és párbaj végén csillag; fejtörőért alma, és minden 2. után csillag is.
+     * 5 csillagonként új gondoskodó eszköz.
+     */
     private void reward() {
-        if (mode == M_FEJTORO) Gyujtes.addApple(ctx);
-        else {
-            int got = Gyujtes.addStar(ctx);
-            if (got >= 0) h.postDelayed(() -> celebrate(got), 1400);
-        }
+        if (mode == M_FEJTORO) {
+            Gyujtes.addApple(ctx);
+            if (++ticks[mode] % 2 == 0) giveStar(); else pulse();
+        } else giveStar();
+    }
+
+    /** Minden „every”-edik alkalommal csillag (szabad dobás, párbaj körök). */
+    private void starEvery(int every) {
+        if (++ticks[mode] % every == 0) giveStar();
+    }
+
+    private void giveStar() {
+        int got = Gyujtes.addStar(ctx);
+        if (got >= 0) h.postDelayed(() -> celebrate(got), 1400);
+        pulse();
+    }
+
+    private void pulse() {
         updateGauge();
         gauge.animate().scaleX(1.3f).scaleY(1.3f).setDuration(180)
                 .withEndAction(() -> gauge.animate().scaleX(1).scaleY(1).setDuration(220).start()).start();
