@@ -13,6 +13,7 @@ import android.media.SoundPool;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -26,73 +27,56 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Kockakaland: a kis sárkány dobókockás számolós játéka.
- * Fülek: Dobás (1 kocka / 2 kocka / párbaj), Számolás (almák megszámolása), Kihívás (5 szint).
- * Nem Activity, hanem egy nézet, így a lebegő (mindig felül lévő) ablakban és az appban is mehet.
+ * Kockakaland – olvasás nélkül játszható: nagy sárkány, képes gombok, a kockára bökve lehet dobni.
+ * Játékok: 🎲 szabad dobás, ➕ összeadás (két kocka), 🍎 számolás csavarokkal, ⚔️ párbaj.
+ * Magától nehezedik, ahogy egyre jobban megy. Legalul egy vékony sáv a ChatGPT-nek
+ * (a képernyőmegosztáson látja, mi történik, és a kis sárkány hangján elmondja).
+ * Nem Activity, hanem nézet: a lebegő ablakban és az appban is mehet.
  */
 public class KockaJatek implements SensorEventListener {
+
+    private static final int M_DOBAS = 0, M_OSSZEADAS = 1, M_SZAMOLAS = 2, M_PARBAJ = 3;
+    private static final int TW_ETETES = 0, TW_CSALO = 1, TW_KOCKAVALASZTO = 2;
+    private static final int TEAL_DARK = 0xFF145E57, CREAM = 0xFFFFF8E6;
 
     private final Context ctx;
     private final Runnable onBack;
     private final FrameLayout root;
-
-    public View getView() { return root; }
-
-    private static final String[] W = {"nulla", "egy", "kettő", "három", "négy", "öt", "hat", "hét", "nyolc", "kilenc", "tíz", "tizenegy", "tizenkettő"};
-    private static final String[] ACC = {"nullát", "egyet", "kettőt", "hármat", "négyet", "ötöt", "hatot", "hetet", "nyolcat", "kilencet", "tizet", "tizenegyet", "tizenkettőt"};
-    private static final String[] PRAISE = {"Ügyes vagy!", "Szuper!", "Hű, de okos vagy!", "Hibátlan!", "Ez az, kapitány!", "Bravó!", "Pontosan!"};
-    private static final String[] LEVELS = {"Számolás", "Melyik szám?", "Adj almát!", "Ki dobott nagyobbat?", "Összeadás"};
-
-    private static final int M_DOBAS = 0, M_SZAMOLAS = 1, M_KIHIVAS = 2;
-    private static final int TEAL = 0xFF1C7D74, TEAL_DARK = 0xFF145E57, CREAM = 0xFFFFF8E6, GOLD = 0xFFF2B630;
-
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Random rnd = new Random();
-    private SharedPreferences prefs;
-    private float dp;
+    private final SharedPreferences prefs;
+    private final float dp;
 
     private MuseView muse;
     private KockaView kocka;
     private AlmaTabla almak;
-    private TextView bubble, rollBtn, appleBtn, soundBtn, levelText;
-    private LinearLayout segRow, choiceRow;
-    private final TextView[] tabs = new TextView[3];
-    private final TextView[] segs = new TextView[3];
-    private FrameLayout stage, panel;
+    private TextView chat, soundBtn;
+    private LinearLayout choiceRow;
+    private FrameLayout stage;
+    private final TextView[] modeBtns = new TextView[4];
 
-    private int mode = M_DOBAS, diceCount = 1;
-    private boolean parbaj, busy;
-    private int scoreAnna, scoreSarkany;
-    private int apples, applesEver, level, progress, skin, pip;
-    private boolean soundOn;
+    private int mode = -1, twist;
+    private boolean busy, soundOn;
+    private int answer, target, crownsAnna, crownsDragon, partA;
+    private boolean roundActive;   // számolásnál: egy kör folyik, most nem lehet újra dobni
+    private boolean awaitingJudge; // csaló kis sárkány: Anna még nem döntött
+    private int skillCount, skillAdd; // rejtett nehézség: ahogy jól megy, nő
 
-    // kihívás állapota
-    private int answer;           // a helyes válasz
-    private boolean answered;     // ezt a feladatot már megoldotta
-    private boolean mistakeTask;  // a kis sárkány „téved” feladat
-    private int dragonGuess;
-
-    // hangok
     private SoundPool sp;
     private int sDobas, sPukk, sJo, sHoppa, sNyam, sSzint;
-
-    // rázás
     private SensorManager sm;
     private long lastShake;
+
+    public View getView() { return root; }
 
     public KockaJatek(Context c, Runnable backAction) {
         ctx = c;
         onBack = backAction;
         dp = ctx.getResources().getDisplayMetrics().density;
         prefs = ctx.getSharedPreferences("kocka", Context.MODE_PRIVATE);
-        apples = prefs.getInt("apples", 0);
-        applesEver = prefs.getInt("applesEver", 0);
-        level = prefs.getInt("level", 1);
-        progress = prefs.getInt("progress", 0);
-        skin = prefs.getInt("skin", 0);
-        pip = prefs.getInt("pip", 0);
         soundOn = prefs.getBoolean("sound", true);
-        diceCount = prefs.getInt("dice", 1);
+        skillCount = prefs.getInt("skillCount", 0);
+        skillAdd = prefs.getInt("skillAdd", 0);
 
         root = new FrameLayout(ctx);
         root.addView(new NappaliHatter(ctx), new FrameLayout.LayoutParams(-1, -1));
@@ -100,71 +84,7 @@ public class KockaJatek implements SensorEventListener {
         col.setOrientation(LinearLayout.VERTICAL);
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
 
-        // ---- felső sáv
-        LinearLayout top = new LinearLayout(ctx);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(px(12), px(14), px(12), px(4));
-        TextView back = circle("‹", 30);
-        back.setOnClickListener(v -> { closePanel(); onBack.run(); });
-        top.addView(back, new LinearLayout.LayoutParams(px(48), px(48)));
-        TextView title = new TextView(ctx);
-        title.setText("Kockakaland");
-        title.setTextSize(24);
-        title.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        title.setTextColor(TEAL_DARK);
-        title.setGravity(Gravity.CENTER);
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        appleBtn = pill("🍎 0");
-        appleBtn.setOnClickListener(v -> feed());
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, px(44));
-        alp.rightMargin = px(6);
-        top.addView(appleBtn, alp);
-        TextView skinBtn = circle("🎨", 20);
-        skinBtn.setOnClickListener(v -> openPanel());
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(px(44), px(44));
-        slp.rightMargin = px(6);
-        top.addView(skinBtn, slp);
-        soundBtn = circle(soundOn ? "🔊" : "🔇", 20);
-        soundBtn.setOnClickListener(v -> {
-            soundOn = !soundOn;
-            prefs.edit().putBoolean("sound", soundOn).apply();
-            soundBtn.setText(soundOn ? "🔊" : "🔇");
-        });
-        top.addView(soundBtn, new LinearLayout.LayoutParams(px(44), px(44)));
-        col.addView(top, new LinearLayout.LayoutParams(-1, -2));
-
-        // ---- 1 kocka / 2 kocka / párbaj, illetve a kihívás szintje
-        FrameLayout segWrap = new FrameLayout(ctx);
-        segRow = new LinearLayout(ctx);
-        segRow.setPadding(px(4), px(4), px(4), px(4));
-        segRow.setBackground(round(0xEEFFF8E6, 0xFFE9DDBF, 24));
-        String[] segNames = {"1 kocka", "2 kocka", "Párbaj"};
-        for (int i = 0; i < 3; i++) {
-            final int k = i;
-            segs[i] = new TextView(ctx);
-            segs[i].setText(segNames[i]);
-            segs[i].setTextSize(17);
-            segs[i].setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-            segs[i].setGravity(Gravity.CENTER);
-            segs[i].setPadding(px(16), 0, px(16), 0);
-            segs[i].setOnClickListener(v -> chooseSeg(k));
-            segRow.addView(segs[i], new LinearLayout.LayoutParams(-2, px(40)));
-        }
-        segWrap.addView(segRow, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        levelText = new TextView(ctx);
-        levelText.setTextSize(18);
-        levelText.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        levelText.setTextColor(TEAL_DARK);
-        levelText.setGravity(Gravity.CENTER);
-        levelText.setPadding(px(18), 0, px(18), 0);
-        levelText.setBackground(round(0xEEFFF8E6, 0xFFE9DDBF, 24));
-        levelText.setOnClickListener(v -> { // anya válthat szintet
-            level = level % 5 + 1; progress = 0; saveProgress(); setMode(M_KIHIVAS);
-        });
-        segWrap.addView(levelText, new FrameLayout.LayoutParams(-2, px(48), Gravity.CENTER));
-        col.addView(segWrap, new LinearLayout.LayoutParams(-1, px(56)));
-
-        // ---- színpad: sárkány + kocka
+        // ---- színpad: nagy sárkány + kocka; a sarkokban két kicsi gomb
         stage = new FrameLayout(ctx);
         muse = new MuseView(ctx, false);
         muse.setOnTouchListener((v, e) -> {
@@ -173,90 +93,80 @@ public class KockaJatek implements SensorEventListener {
         });
         stage.addView(muse, new FrameLayout.LayoutParams(-1, -1));
         kocka = new KockaView(ctx);
-        kocka.setSkin(skin);
-        kocka.setPip(pip);
-        kocka.setOnClickListener(v -> onMainButton());
+        kocka.setOnClickListener(v -> onDie());
         stage.addView(kocka, new FrameLayout.LayoutParams(-1, -1));
+        TextView back = circle("‹", 26);
+        back.setOnClickListener(v -> onBack.run());
+        FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(px(42), px(42), Gravity.TOP | Gravity.START);
+        bl.leftMargin = bl.topMargin = px(12);
+        stage.addView(back, bl);
+        soundBtn = circle(soundOn ? "🔊" : "🔇", 17);
+        soundBtn.setOnClickListener(v -> {
+            soundOn = !soundOn;
+            prefs.edit().putBoolean("sound", soundOn).apply();
+            soundBtn.setText(soundOn ? "🔊" : "🔇");
+        });
+        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(px(42), px(42), Gravity.TOP | Gravity.END);
+        sl.rightMargin = sl.topMargin = px(12);
+        stage.addView(soundBtn, sl);
         col.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        // ---- szövegbuborék
-        bubble = new TextView(ctx);
-        bubble.setTextSize(19);
-        bubble.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        bubble.setTextColor(TEAL_DARK);
-        bubble.setGravity(Gravity.CENTER);
-        bubble.setPadding(px(18), px(10), px(18), px(10));
-        bubble.setMinHeight(px(58));
-        bubble.setBackground(round(0xF5FFF8E6, 0xFFE9DDBF, 26));
-        bubble.setElevation(px(3));
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
-        bl.leftMargin = bl.rightMargin = px(16);
-        col.addView(bubble, bl);
 
         // ---- almák
         almak = new AlmaTabla(ctx);
         almak.setListener(new AlmaTabla.Listener() {
             @Override public void onCount(int k) { counted(k); }
             @Override public void onAllCounted(int n) { allCounted(n); }
+            @Override public void onFeed(int k) { fed(k); }
         });
-        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, px(124));
-        al.leftMargin = al.rightMargin = px(10);
-        al.topMargin = px(6);
+        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, px(132));
+        al.leftMargin = al.rightMargin = px(8);
         col.addView(almak, al);
 
-        // ---- nagy gomb vagy válaszgombok
-        FrameLayout action = new FrameLayout(ctx);
-        rollBtn = new TextView(ctx);
-        rollBtn.setTextSize(28);
-        rollBtn.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        rollBtn.setTextColor(0xFF6B3A06);
-        rollBtn.setGravity(Gravity.CENTER);
-        GradientDrawable yb = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFFFD668, 0xFFF2A82A});
-        yb.setCornerRadius(px(40));
-        yb.setStroke(px(2), 0xFFFFE9A8);
-        rollBtn.setBackground(yb);
-        rollBtn.setElevation(px(6));
-        rollBtn.setOnClickListener(v -> onMainButton());
-        FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(-1, px(74), Gravity.CENTER);
-        rl.leftMargin = rl.rightMargin = px(30);
-        action.addView(rollBtn, rl);
+        // ---- válaszgombok (csak ha kell)
         choiceRow = new LinearLayout(ctx);
         choiceRow.setGravity(Gravity.CENTER);
         choiceRow.setVisibility(View.GONE);
-        action.addView(choiceRow, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams acl = new LinearLayout.LayoutParams(-1, px(92));
-        acl.topMargin = px(4);
-        col.addView(action, acl);
+        col.addView(choiceRow, new LinearLayout.LayoutParams(-1, px(90)));
 
-        // ---- fülek
-        LinearLayout tabBar = new LinearLayout(ctx);
-        tabBar.setPadding(px(6), px(6), px(6), px(6));
-        tabBar.setBackground(round(0xF2FFF8E6, 0xFFE9DDBF, 30));
-        String[] tn = {"🎲\nDobás", "🍎\nSzámolás", "🏆\nKihívás"};
-        for (int i = 0; i < 3; i++) {
+        // ---- játékválasztó: csak képek
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setGravity(Gravity.CENTER);
+        String[] icons = {"🎲", "➕", "🍎", "⚔️"};
+        for (int i = 0; i < 4; i++) {
             final int k = i;
-            tabs[i] = new TextView(ctx);
-            tabs[i].setText(tn[i]);
-            tabs[i].setTextSize(15);
-            tabs[i].setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-            tabs[i].setGravity(Gravity.CENTER);
-            tabs[i].setTextColor(TEAL_DARK);
-            tabs[i].setOnClickListener(v -> setMode(k));
-            tabBar.addView(tabs[i], new LinearLayout.LayoutParams(0, -1, 1));
+            modeBtns[i] = new TextView(ctx);
+            modeBtns[i].setText(icons[i]);
+            modeBtns[i].setTextSize(i == 1 ? 30 : 28);
+            modeBtns[i].setTextColor(TEAL_DARK);
+            modeBtns[i].setTypeface(Typeface.DEFAULT_BOLD);
+            modeBtns[i].setGravity(Gravity.CENTER);
+            modeBtns[i].setOnClickListener(v -> setMode(k));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(66), px(62));
+            lp.leftMargin = lp.rightMargin = px(7);
+            bar.addView(modeBtns[i], lp);
         }
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, px(74));
-        tl.leftMargin = tl.rightMargin = px(14);
-        tl.topMargin = px(4);
-        tl.bottomMargin = px(14);
-        col.addView(tabBar, tl);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, px(70));
+        barLp.topMargin = px(4);
+        col.addView(bar, barLp);
+
+        // ---- sáv a ChatGPT-nek (diszkréten, legalul)
+        chat = new TextView(ctx);
+        chat.setTextSize(12);
+        chat.setTextColor(0xEEFFFFFF);
+        chat.setBackgroundColor(0x88204A46);
+        chat.setPadding(px(10), px(4), px(10), px(6));
+        chat.setMaxLines(2);
+        chat.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+        cl.topMargin = px(6);
+        col.addView(chat, cl);
 
         loadSounds();
         sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
-        updateApples();
-        setMode(M_DOBAS);
+        setMode(prefs.getInt("mode", M_DOBAS));
     }
 
-    // ------------------------------------------------------------ segédek a kinézethez
+    // ------------------------------------------------------------ segédek
 
     private int px(float d) { return (int) (d * dp); }
 
@@ -277,30 +187,16 @@ public class KockaJatek implements SensorEventListener {
         t.setIncludeFontPadding(false);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
-        g.setColor(0xF2FFF8E6);
-        g.setStroke(px(2), 0xFFE9DDBF);
+        g.setColor(0xAAFFF8E6);
+        g.setStroke(px(1.5f), 0x99E9DDBF);
         t.setBackground(g);
-        t.setElevation(px(3));
         return t;
     }
 
-    private TextView pill(String s) {
+    private TextView choice(String s, int size) {
         TextView t = new TextView(ctx);
         t.setText(s);
-        t.setTextSize(18);
-        t.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        t.setTextColor(0xFFB3261E);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(px(12), 0, px(12), 0);
-        t.setBackground(round(0xF2FFF8E6, 0xFFE9DDBF, 22));
-        t.setElevation(px(3));
-        return t;
-    }
-
-    private TextView choice(String s) {
-        TextView t = new TextView(ctx);
-        t.setText(s);
-        t.setTextSize(30);
+        t.setTextSize(size);
         t.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         t.setTextColor(TEAL_DARK);
         t.setGravity(Gravity.CENTER);
@@ -309,16 +205,10 @@ public class KockaJatek implements SensorEventListener {
         return t;
     }
 
-    private void say(String s) {
-        bubble.setText(s);
-        bubble.setScaleX(0.94f);
-        bubble.setScaleY(0.94f);
-        bubble.animate().scaleX(1).scaleY(1).setDuration(180).start();
-    }
+    /** A ChatGPT-nek szóló sor: mi történik, és mit mond a kis sárkány. */
+    private void say(String s) { chat.setText("🐉 " + s); }
 
-    private String cap(String s) { return s.substring(0, 1).toUpperCase() + s.substring(1); }
-
-    // ------------------------------------------------------------ hangok
+    private void saveSkills() { prefs.edit().putInt("skillCount", skillCount).putInt("skillAdd", skillAdd).apply(); }
 
     private void loadSounds() {
         sp = new SoundPool.Builder().setMaxStreams(4).setAudioAttributes(new AudioAttributes.Builder()
@@ -335,301 +225,307 @@ public class KockaJatek implements SensorEventListener {
         if (soundOn && sp != null && id != 0) sp.play(id, vol, vol, 1, 0, 1f);
     }
 
-    // ------------------------------------------------------------ almák, etetés
-
-    private void updateApples() { appleBtn.setText("🍎 " + apples); }
-
-    private void addApple(int n) {
-        apples += n;
-        applesEver += n;
-        prefs.edit().putInt("apples", apples).putInt("applesEver", applesEver).apply();
-        updateApples();
-        appleBtn.animate().scaleX(1.25f).scaleY(1.25f).setDuration(160)
-                .withEndAction(() -> appleBtn.animate().scaleX(1).scaleY(1).setDuration(200).start()).start();
-        for (int i = 1; i < KockaView.SKIN_NEED.length; i++) {
-            int need = KockaView.SKIN_NEED[i];
-            if (applesEver - n < need && applesEver >= need) {
-                final String name = KockaView.SKIN_NAMES[i];
-                h.postDelayed(() -> { say("Új kockát kaptál: " + name + "kocka! Nézd meg a 🎨 gombnál!"); muse.doAction(MuseView.A_RAINBOW); }, 2600);
-            }
-        }
-    }
-
-    private void feed() {
-        if (apples <= 0) { say("Elfogytak az almák. Szerezzünk újakat!"); muse.doAction(MuseView.A_THINK); return; }
-        apples--;
-        prefs.edit().putInt("apples", apples).apply();
-        updateApples();
-        muse.eat();
-        play(sNyam, 0.9f);
-        String[] t = {"Nyam-nyam! Köszönöm!", "Hű, de finom alma!", "Mmm, ropogós! Köszi!", "Nyamm! Ettől leszek erős!"};
-        say(t[rnd.nextInt(t.length)]);
-    }
-
-    // ------------------------------------------------------------ módok
+    // ------------------------------------------------------------ játékválasztás
 
     private void setMode(int m) {
         mode = m;
+        prefs.edit().putInt("mode", m).apply();
         busy = false;
         h.removeCallbacksAndMessages(null);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             boolean on = i == m;
-            tabs[i].setBackground(on ? round(0xFFBFEDE5, 0xFF8FD8CB, 24) : null);
-            tabs[i].setTextColor(on ? TEAL_DARK : 0xFF4E8F88);
+            modeBtns[i].setBackground(on ? round(0xFFBFEDE5, 0xFF5BC8B8, 22) : round(0x99FFF8E6, 0x66E9DDBF, 22));
+            modeBtns[i].setScaleX(on ? 1.08f : 1f);
+            modeBtns[i].setScaleY(on ? 1.08f : 1f);
         }
         almak.clear();
         hideChoices();
-        kocka.setLabels(null);
-        kocka.setHighlight(-1);
         kocka.setVisibility(View.VISIBLE);
-        if (m == M_KIHIVAS) {
-            segRow.setVisibility(View.GONE);
-            levelText.setVisibility(View.VISIBLE);
-            showLevel();
-            answered = true;
-            rollBtn.setText("✨ Új feladat!");
-            setDice(1);
-            say("Kihívás! " + level + ". szint: " + LEVELS[level - 1] + ". Nyomd meg a gombot!");
-            muse.cheer(true);
-        } else {
-            segRow.setVisibility(View.VISIBLE);
-            levelText.setVisibility(View.GONE);
-            segs[2].setVisibility(m == M_DOBAS ? View.VISIBLE : View.GONE);
-            if (m != M_DOBAS) parbaj = false;
-            refreshSegs();
-            rollBtn.setText("🎲  Dobjunk!");
-            if (m == M_DOBAS) say(parbaj ? "Párbaj! Ki dob nagyobbat, te vagy én?" : "Dobjunk! Nyomd meg a gombot, vagy rázd meg a telefont!");
-            else say("Dobj, aztán számoljuk meg együtt az almákat!");
-            muse.cheer(true);
-        }
-    }
-
-    private void chooseSeg(int k) {
-        if (busy) return;
-        if (k == 2) { parbaj = true; scoreAnna = 0; scoreSarkany = 0; }
-        else { parbaj = false; diceCount = k + 1; prefs.edit().putInt("dice", diceCount).apply(); }
-        refreshSegs();
-        almak.clear();
         kocka.setHighlight(-1);
-        say(parbaj ? "Párbaj! Te dobsz az egyik kockával, én a másikkal. Kié lesz a nagyobb?"
-                : diceCount == 1 ? "Egy kockával dobunk." : "Két kockával dobunk! Az sok alma lesz!");
-    }
-
-    private void refreshSegs() {
-        int active = parbaj ? 2 : diceCount - 1;
-        for (int i = 0; i < 3; i++) {
-            boolean on = i == active;
-            segs[i].setBackground(on ? round(0xFFFFD668, 0xFFF2A82A, 20) : null);
-            segs[i].setTextColor(on ? 0xFF6B3A06 : TEAL_DARK);
+        kocka.setLabels(null);
+        muse.cheer(true);
+        switch (m) {
+            case M_DOBAS:
+                setDice(1);
+                say("Játék: szabad dobás. Anna a kockára bökve dob, a kis sárkány megszámolja az almákat.");
+                invite();
+                break;
+            case M_OSSZEADAS:
+                setDice(2);
+                say("Játék: összeadás két kockával. Anna a kockára bökve dob, aztán megszámolja az összes almát.");
+                invite();
+                break;
+            case M_SZAMOLAS:
+                setDice(1);
+                say("Játék: számolás meglepetésekkel.");
+                nextCountRound();
+                break;
+            default:
+                crownsAnna = 0; crownsDragon = 0;
+                setDice(2);
+                duelLabels();
+                say("Játék: párbaj. Anna (bal kocka, 👧) és a kis sárkány (jobb kocka, 🐉) dob, a nagyobb nyer.");
+                invite();
+                break;
         }
-        if (parbaj) { setDice(2); kocka.setLabels(new String[]{"Anna", "Kis sárkány"}); }
-        else { setDice(diceCount); kocka.setLabels(null); }
     }
 
     /** 1 kockánál a kocka a sárkány mellett áll, 2-nél a két oldalán. */
     private void setDice(int n) {
         kocka.setCount(n);
-        if (n == 1) { kocka.setPlacement(0.8f, false); muse.setTranslationX(-stageWidth() * 0.13f); }
-        else { kocka.setPlacement(0.5f, true); muse.setTranslationX(0); }
+        // a sárkány nagy és kicsit feljebb áll, a kocka a lábánál
+        int sh = stage.getHeight() > 0 ? stage.getHeight() : (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.55f);
+        muse.setTranslationY(-sh * 0.07f);
+        if (n == 1) { kocka.setPlacement(0.8f, false, 0.8f, 0.34f); muse.setTranslationX(-stageWidth() * 0.1f); }
+        else { kocka.setPlacement(0.5f, true, 0.82f, 0.28f); muse.setTranslationX(0); }
     }
 
     private int stageWidth() { return stage.getWidth() > 0 ? stage.getWidth() : ctx.getResources().getDisplayMetrics().widthPixels; }
 
-    private void showLevel() {
-        StringBuilder st = new StringBuilder();
-        for (int i = 0; i < 5; i++) st.append(i < progress ? "⭐" : "☆");
-        levelText.setText(level + ". szint  " + st);
-    }
+    private void invite() { kocka.setInviting(true); }
 
-    private void saveProgress() { prefs.edit().putInt("level", level).putInt("progress", progress).apply(); }
+    // ------------------------------------------------------------ dobás
 
-    // ------------------------------------------------------------ a nagy gomb
-
-    private void onMainButton() {
+    private void onDie() {
         if (busy || kocka.isRolling()) return;
-        if (mode == M_KIHIVAS) { newTask(); return; }
-        roll();
-    }
-
-    private void roll() {
+        if (choiceRow.getVisibility() == View.VISIBLE) return; // előbb válaszolni kell
+        if (mode == M_SZAMOLAS && (twist == TW_KOCKAVALASZTO || roundActive)) return;
         busy = true;
-        almak.clear();
         hideChoices();
+        almak.clear();
         kocka.setHighlight(-1);
         muse.doAction(MuseView.A_THROW);
         play(sDobas, 1f);
-        say(rnd.nextBoolean() ? "Gurul a kocka…" : "Hopp, dobom!");
-        kocka.roll(this::rolled);
+        int[] forced = null;
+        if (mode == M_OSSZEADAS) {
+            int max = Math.min(6, 2 + skillAdd / 2);
+            forced = new int[]{1 + rnd.nextInt(max), 1 + rnd.nextInt(max)};
+        } else if (mode == M_SZAMOLAS) {
+            forced = new int[]{1 + rnd.nextInt(countMax())};
+        }
+        kocka.roll(this::rolled, forced);
     }
 
+    private int countMax() { return Math.min(6, 3 + skillCount / 2); }
+
     private void rolled(int[] v) {
-        if (mode == M_DOBAS && parbaj) { duel(v[0], v[1]); return; }
-        int sum = v[0] + (kocka.getCount() == 2 ? v[1] : 0);
-        if (mode == M_DOBAS) {
-            if (kocka.getCount() == 2) say(cap(ACC[v[0]]) + " és " + ACC[v[1]] + " dobtunk! Számoljuk össze!");
-            else say(cap(ACC[sum]) + " dobtunk!");
-            almak.setApples(sum, AlmaTabla.AUTO);
-        } else {
-            muse.doAction(MuseView.A_THINK);
-            say("Számoljuk meg együtt! Bökd meg az almákat egyenként!");
-            almak.setApples(sum, AlmaTabla.TAP);
+        switch (mode) {
+            case M_DOBAS:
+                say("Anna dobott: " + v[0] + ". A kis sárkány megszámolja az almákat.");
+                almak.setApples(v[0], AlmaTabla.AUTO);
+                break;
+            case M_OSSZEADAS:
+                answer = v[0] + v[1];
+                partA = v[0];
+                if (skillAdd >= 5 && rnd.nextBoolean()) { // fejben számolás, három szám közül
+                    almak.setGroups(v[0], v[1], "+", false);
+                    say("Összeadás: " + v[0] + " + " + v[1] + " = ? Anna kiválasztja a jó számot.");
+                    muse.doAction(MuseView.A_THINK);
+                    showNumberChoices(answer, 2, 12);
+                    busy = false;
+                } else {
+                    almak.setGroups(v[0], v[1], "+", true);
+                    say("Összeadás: " + v[0] + " + " + v[1] + " = ? Anna egyenként megböki és megszámolja az összes almát.");
+                    muse.doAction(MuseView.A_THINK);
+                }
+                break;
+            case M_SZAMOLAS:
+                target = v[0];
+                roundActive = true;
+                if (twist == TW_ETETES) {
+                    int extra = 1 + rnd.nextInt(3);
+                    almak.setApples(Math.min(12, target + extra), AlmaTabla.FEED);
+                    say("Etetés: a kis sárkány éhes, " + target + " almát kér (annyit, amennyi a kockán van). Anna megböki az almákat, és a kis sárkány megeszi őket.");
+                    muse.cheer(true);
+                    busy = false;
+                } else { // csaló kis sárkány: néha elszámolja
+                    almak.setApples(target, AlmaTabla.QUIET);
+                    boolean mistake = rnd.nextInt(3) != 0;
+                    int[] labels = new int[target];
+                    for (int i = 0; i < target; i++) labels[i] = i + 1;
+                    if (mistake) {
+                        if (target >= 3 && rnd.nextBoolean()) { // kihagy egy számot
+                            int skip = 1 + rnd.nextInt(target - 1);
+                            for (int i = skip; i < target; i++) labels[i] = i + 2;
+                        } else if (target >= 2) { // kétszer mond egy számot
+                            int rep = 1 + rnd.nextInt(target - 1);
+                            for (int i = rep; i < target; i++) labels[i] = i;
+                        } else labels[0] = 2;
+                    }
+                    answer = labels[target - 1]; // ennyit mond a kis sárkány
+                    awaitingJudge = true;
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < target; i++) sb.append(i > 0 ? ", " : "").append(labels[i]);
+                    say("A kis sárkány számol: " + sb + ". Szerinte " + answer + " alma. Igaz? (Valójában " + target + ".) Anna 👍 vagy 👎 gombbal válaszol.");
+                    muse.doAction(MuseView.A_NOD);
+                    almak.dragonCounts(labels);
+                }
+                break;
+            default:
+                duel(v[0], v[1]);
         }
     }
 
     private void counted(int k) {
         play(sPukk, 0.7f);
         muse.doAction(MuseView.A_NOD);
-        if (mode != M_KIHIVAS || level == 3) say(cap(W[k]) + "!");
     }
 
     private void allCounted(int n) {
-        almak.showDigit(n);
-        if (mode == M_KIHIVAS) return; // a kihívásban a válaszgombok döntenek
-        h.postDelayed(() -> {
-            if (mode == M_DOBAS) {
-                boolean special = n == 6 || n == 12 || (kocka.getCount() == 2 && n >= 10);
-                say(cap(W[n]) + (special ? "! Hű, de sok! Ez nagy dobás volt!" : "! Ennyi almánk van."));
-                muse.doAction(special ? MuseView.A_STARS : MuseView.A_HEARTS);
-                play(sJo, 0.6f);
-            } else {
-                say("Ez " + W[n] + "! " + PRAISE[rnd.nextInt(PRAISE.length)] + " Kapsz egy almát! 🍎");
-                muse.doAction(MuseView.A_CHEER);
-                play(sJo, 0.8f);
-                addApple(1);
-            }
+        if (mode == M_DOBAS) {
+            almak.showDigit(n);
+            say(n + "! Ennyi alma van. Anna újra dobhat.");
+            muse.doAction(n == 6 ? MuseView.A_STARS : rnd.nextBoolean() ? MuseView.A_HEARTS : MuseView.A_JUMP);
+            play(sJo, 0.6f);
             busy = false;
-        }, 450);
+            invite();
+        } else if (mode == M_OSSZEADAS) {
+            almak.showDigit(n);
+            success("Megszámolta: összesen " + n + " alma! Ügyes!");
+            skillAdd = Math.min(12, skillAdd + 1);
+            saveSkills();
+            h.postDelayed(() -> { busy = false; hideChoices(); invite(); }, 1800);
+        } else if (mode == M_SZAMOLAS && twist == TW_CSALO) {
+            if (awaitingJudge) h.postDelayed(this::showThumbs, 400);
+        } else if (mode == M_SZAMOLAS && twist == TW_KOCKAVALASZTO) {
+            almak.showDigit(n);
+        }
+    }
+
+    private void fed(int k) {
+        muse.eat();
+        play(sNyam, 0.9f);
+        if (k == target) {
+            almak.setApples(0, AlmaTabla.QUIET); // a maradék elbújik
+            h.postDelayed(() -> {
+                almak.showDigit(target);
+                success("Pont " + target + " almát evett meg! Tele a pocakja!");
+                skillCount = Math.min(12, skillCount + 1);
+                saveSkills();
+                h.postDelayed(this::nextCountRound, 2600);
+            }, 900);
+        } else {
+            say("Nyam-nyam! Megevett " + k + " almát, még " + (target - k) + " kell.");
+        }
+    }
+
+    private void duelLabels() {
+        StringBuilder a = new StringBuilder("👧"), d = new StringBuilder("🐉");
+        for (int i = 0; i < crownsAnna; i++) a.append("👑");
+        for (int i = 0; i < crownsDragon; i++) d.append("👑");
+        kocka.setLabels(new String[]{a.toString(), d.toString()});
     }
 
     private void duel(int a, int b) {
-        almak.setGroups(a, b, new String[]{"Anna", "Kis sárkány", a > b ? ">" : a < b ? "<" : "="});
+        almak.setGroups(a, b, a > b ? ">" : a < b ? "<" : "=", false);
         if (a > b) {
-            scoreAnna++;
+            crownsAnna++;
             kocka.setHighlight(0);
-            say("Anna nyert! Te dobtál nagyobbat! (" + scoreAnna + " : " + scoreSarkany + ")");
+            say("Párbaj: Anna " + a + ", kis sárkány " + b + ". Anna nyert! A kis sárkány gratulál.");
             muse.doAction(MuseView.A_HEARTS);
             play(sJo, 0.8f);
         } else if (b > a) {
-            scoreSarkany++;
+            crownsDragon++;
             kocka.setHighlight(1);
-            say("Most én nyertem! Hihi! (" + scoreAnna + " : " + scoreSarkany + ")");
+            say("Párbaj: Anna " + a + ", kis sárkány " + b + ". Most a kis sárkány nyert! Hihi!");
             muse.doAction(MuseView.A_CHEER);
             play(sPukk, 0.8f);
         } else {
-            say("Egyforma! Döntetlen! (" + scoreAnna + " : " + scoreSarkany + ")");
+            say("Párbaj: mindketten " + a + "-t dobtak. Döntetlen!");
             muse.doAction(MuseView.A_STARS);
             play(sJo, 0.6f);
         }
+        if (crownsAnna >= 5 || crownsDragon >= 5) { // nagy ünneplés, aztán újra
+            boolean annaWon = crownsAnna >= 5;
+            h.postDelayed(() -> {
+                play(sSzint, 1f);
+                muse.doAction(MuseView.A_RAINBOW);
+                say(annaWon ? "Anna megszerezte az ötödik koronát! Ő a párbaj királynője!" : "A kis sárkánynak lett öt koronája! Kezdjük újra?");
+                crownsAnna = 0; crownsDragon = 0;
+                duelLabels();
+            }, 1600);
+        }
+        duelLabels();
         busy = false;
+        invite();
     }
 
-    // ------------------------------------------------------------ kihívás
+    // ------------------------------------------------------------ számolás csavarokkal
 
-    private void newTask() {
-        almak.clear();
+    private void nextCountRound() {
+        if (mode != M_SZAMOLAS) return;
         hideChoices();
-        kocka.setLabels(null);
-        kocka.setHighlight(-1);
-        answered = false;
-        mistakeTask = false;
+        almak.clear();
         kocka.setVisibility(View.VISIBLE);
-        switch (level) {
-            case 1: { // megszámolja az almákat
-                setDice(1);
-                busy = true;
-                muse.doAction(MuseView.A_THROW);
-                play(sDobas, 1f);
-                kocka.roll(v -> {
-                    answer = v[0];
-                    almak.setApples(answer, AlmaTabla.TAP);
-                    if (rnd.nextInt(4) == 0) { // a kis sárkány „téved”
-                        mistakeTask = true;
-                        dragonGuess = rnd.nextBoolean() ? answer : Math.max(1, Math.min(6, answer + (rnd.nextBoolean() ? 1 : -1)));
-                        if (dragonGuess == answer && rnd.nextBoolean()) dragonGuess = answer == 6 ? 5 : answer + 1;
-                        say("Szerintem ez " + W[dragonGuess] + " alma. Igazam van?");
-                        muse.doAction(MuseView.A_THINK);
-                        showYesNo();
-                    } else {
-                        say("Hány almánk van? Számold meg, aztán válassz!");
-                        muse.doAction(MuseView.A_THINK);
-                        showNumberChoices(answer, 1, 6);
-                    }
-                    busy = false;
-                }, null);
-                break;
-            }
-            case 2: { // melyik kockán van ennyi pötty?
-                setDice(1);
-                answer = 1 + rnd.nextInt(6);
-                kocka.show(answer);
-                kocka.setVisibility(View.INVISIBLE); // különben elárulná a választ
-                almak.showDigit(answer);
-                say("Ez a szám: " + W[answer] + ". Melyik kockán van ennyi pötty?");
-                muse.doAction(MuseView.A_THINK);
-                showDiceChoices(answer);
-                break;
-            }
-            case 3: { // adj nekem X almát
-                setDice(1);
-                answer = 2 + rnd.nextInt(5);
-                kocka.show(answer);
-                almak.setApples(9, AlmaTabla.GIVE);
-                almak.showDigit(answer);
-                say("Adj nekem " + W[answer] + " almát! Bökd meg, amelyiket nekem adod.");
-                muse.cheer(true);
-                showGiveButton();
-                break;
-            }
-            case 4: { // ki dobott nagyobbat?
-                setDice(2);
-                kocka.setLabels(new String[]{"Anna", "Kis sárkány"});
-                busy = true;
-                muse.doAction(MuseView.A_THROW);
-                play(sDobas, 1f);
-                kocka.roll(v -> {
-                    answer = v[0] > v[1] ? 0 : v[0] < v[1] ? 1 : 2;
-                    almak.setGroups(v[0], v[1], new String[]{"Anna", "Kis sárkány", "?"});
-                    say("Melyikünk dobott nagyobbat?");
-                    muse.doAction(MuseView.A_THINK);
-                    showWhoChoices(v[0], v[1]);
-                    busy = false;
-                }, null);
-                break;
-            }
-            default: { // összeadás
-                setDice(2);
-                kocka.setLabels(new String[]{"Anna", "Kis sárkány"});
-                busy = true;
-                muse.doAction(MuseView.A_THROW);
-                play(sDobas, 1f);
-                int[] forced = {1 + rnd.nextInt(5), 1 + rnd.nextInt(5)};
-                kocka.roll(v -> {
-                    answer = v[0] + v[1];
-                    almak.setGroups(v[0], v[1], new String[]{"Anna", "Kis sárkány", "+"});
-                    say("Neked " + W[v[0]] + " almád van, nekem " + W[v[1]] + ". Mennyi van együtt?");
-                    muse.doAction(MuseView.A_THINK);
-                    showNumberChoices(answer, 2, 10);
-                    busy = false;
-                }, forced);
-                break;
-            }
+        busy = false;
+        roundActive = false;
+        awaitingJudge = false;
+        // a csavarok fokozatosan jönnek be
+        int kinds = skillCount < 1 ? 1 : skillCount < 3 ? 2 : 3;
+        int t;
+        do { t = rnd.nextInt(kinds); } while (kinds > 1 && t == twist && rnd.nextBoolean());
+        twist = t;
+        if (twist == TW_KOCKAVALASZTO) {
+            target = 1 + rnd.nextInt(countMax());
+            answer = target;
+            kocka.show(target);
+            kocka.setVisibility(View.INVISIBLE); // különben elárulná
+            kocka.setInviting(false);
+            almak.setApples(target, AlmaTabla.TAP);
+            say("Melyik kocka? Anna megszámolja az almákat (bökéssel), aztán kiválasztja azt a kockát, amelyiken ugyanennyi pötty van. (" + target + " alma)");
+            muse.doAction(MuseView.A_THINK);
+            showDiceChoices(target);
+        } else {
+            say(twist == TW_ETETES ? "Etetés jön: Anna a kockára bökve dob, annyi almát kér a kis sárkány."
+                    : "Jön a csaló kis sárkány: Anna dob, a kis sárkány megszámolja, de néha téved. Anna kijavítja.");
+            invite();
         }
     }
+
+    private void showThumbs() {
+        showChoiceRow();
+        addChoice(choice("👍", 34), 112, () -> judge(true));
+        addChoice(choice("👎", 34), 112, () -> judge(false));
+    }
+
+    private void judge(boolean saysRight) {
+        if (!awaitingJudge) return;
+        awaitingJudge = false;
+        boolean dragonRight = answer == target;
+        if (saysRight == dragonRight) {
+            hideChoices();
+            if (!dragonRight) almak.recountCorrectly();
+            h.postDelayed(() -> almak.showDigit(target), dragonRight ? 0 : target * 560L + 400);
+            success(dragonRight ? "Igen, tényleg " + target + "! Jól számolt a kis sárkány."
+                    : "Igaza van Annának, a kis sárkány tévedett! Valójában " + target + ". Köszöni, hogy kijavította!");
+            skillCount = Math.min(12, skillCount + 1);
+            saveSkills();
+            h.postDelayed(this::nextCountRound, dragonRight ? 2600 : target * 560L + 3200);
+        } else {
+            hideChoices();
+            wrong(dragonRight ? "Hoppá! Pedig most jól számolt. Számoljuk meg együtt!" : "Hoppá! Tévedett a kis sárkány. Számoljuk meg együtt újra!");
+            almak.recountCorrectly();
+            h.postDelayed(() -> almak.showDigit(target), target * 560L + 400);
+            h.postDelayed(this::nextCountRound, target * 560L + 3200);
+        }
+    }
+
+    // ------------------------------------------------------------ válaszgombok
 
     private void hideChoices() {
         choiceRow.removeAllViews();
         choiceRow.setVisibility(View.GONE);
-        rollBtn.setVisibility(View.VISIBLE);
     }
 
     private void showChoiceRow() {
-        rollBtn.setVisibility(View.GONE);
+        choiceRow.removeAllViews();
         choiceRow.setVisibility(View.VISIBLE);
+        kocka.setInviting(false);
     }
 
     private void addChoice(View v, int widthDp, Runnable onClick) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(widthDp), px(80));
-        lp.leftMargin = lp.rightMargin = px(7);
+        lp.leftMargin = lp.rightMargin = px(8);
         v.setOnClickListener(x -> {
             x.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80)
                     .withEndAction(() -> x.animate().scaleX(1).scaleY(1).setDuration(120).start()).start();
@@ -647,7 +543,26 @@ public class KockaJatek implements SensorEventListener {
         }
         Collections.shuffle(opts, rnd);
         showChoiceRow();
-        for (int o : opts) addChoice(choice(String.valueOf(o)), 86, () -> answerNumber(o));
+        for (int o : opts) addChoice(choice(String.valueOf(o), 32), 88, () -> answerAdd(o));
+    }
+
+    private void answerAdd(int n) {
+        if (n == answer) {
+            hideChoices();
+            almak.showDigit(answer);
+            success("Igen, " + answer + "! Fejben is ki tudta számolni!");
+            skillAdd = Math.min(12, skillAdd + 1);
+            saveSkills();
+            h.postDelayed(() -> { busy = false; invite(); }, 1800);
+        } else {
+            wrong("Hoppá! Számoljuk meg együtt az almákat!");
+            hideChoices();
+            skillAdd = Math.max(0, skillAdd - 1);
+            saveSkills();
+            busy = true;
+            // most bökéssel számolja meg (a két csoport marad)
+            h.postDelayed(() -> almak.setGroups(partA, answer - partA, "+", true), 600);
+        }
     }
 
     private void showDiceChoices(int right) {
@@ -658,234 +573,40 @@ public class KockaJatek implements SensorEventListener {
         showChoiceRow();
         for (int o : opts) {
             KockaView mini = new KockaView(ctx);
-            mini.setSkin(skin);
-            mini.setPip(pip == 1 ? 0 : pip); // itt pötty kell, nem számjegy
             mini.show(o);
-            mini.setBackground(round(0x00000000, 0x00000000, 10));
-            addChoice(mini, 86, () -> answerNumber(o));
+            addChoice(mini, 88, () -> pickDie(o));
         }
     }
 
-    private void showYesNo() {
-        showChoiceRow();
-        addChoice(choice("👍"), 110, () -> answerMistake(true));
-        addChoice(choice("👎"), 110, () -> answerMistake(false));
-    }
-
-    private void showWhoChoices(int a, int b) {
-        showChoiceRow();
-        TextView an = choice("Anna"); an.setTextSize(20);
-        TextView eq = choice("="); eq.setTextSize(28);
-        TextView sa = choice("Kis\nsárkány"); sa.setTextSize(17);
-        addChoice(an, 104, () -> answerNumber(0));
-        addChoice(eq, 74, () -> answerNumber(2));
-        addChoice(sa, 104, () -> answerNumber(1));
-    }
-
-    private void showGiveButton() {
-        showChoiceRow();
-        TextView give = choice("Odaadom! 🧺");
-        give.setTextSize(24);
-        give.setBackground(round(0xFFFFD668, 0xFFF2A82A, 30));
-        give.setTextColor(0xFF6B3A06);
-        addChoice(give, 240, () -> {
-            int g = almak.getGiven();
-            if (g == answer) correct("Pont " + W[answer] + " almát adtál! Köszönöm!");
-            else if (g == 0) { say("Bökd meg az almákat, amiket nekem adsz!"); muse.doAction(MuseView.A_THINK); }
-            else {
-                wrong(g < answer ? "Hoppá! Ez csak " + W[g] + ". Nekem " + W[answer] + " kell. Adj még!"
-                        : "Hoppá! Ez " + W[g] + ", az túl sok! Nekem csak " + W[answer] + " kell.");
-            }
-        });
-    }
-
-    private void answerMistake(boolean saysRight) {
-        if (answered) return;
-        boolean dragonRight = dragonGuess == answer;
-        if (saysRight == dragonRight) {
-            correct(dragonRight ? "Igen, " + W[answer] + "! Együtt jól számolunk!"
-                    : "Igazad van, tévedtem! Ez " + W[answer] + ". Köszönöm, hogy kijavítottál!");
-        } else {
-            wrong("Hoppá! Számoljuk meg együtt!");
-            almak.countAllSlowly();
-        }
-    }
-
-    private void answerNumber(int n) {
-        if (answered) return;
-        if (n == answer) {
-            switch (level) {
-                case 2: correct("Igen! Ezen a kockán " + W[answer] + " pötty van!"); kocka.show(answer); kocka.setVisibility(View.VISIBLE); break;
-                case 4: correct(answer == 0 ? "Igen, te dobtál nagyobbat!" : answer == 1 ? "Igen, én dobtam nagyobbat!" : "Igen, egyformák!"); break;
-                case 5: correct("Igen! Együtt " + W[answer] + " almánk van!"); almak.showDigit(answer); break;
-                default: correct("Igen, " + W[answer] + "! " + PRAISE[rnd.nextInt(PRAISE.length)]); break;
-            }
-        } else {
-            switch (level) {
-                case 1: wrong("Hoppá! Számoljuk meg együtt!"); almak.countAllSlowly(); break;
-                case 2: wrong("Hoppá! Számoljuk meg a pöttyöket: " + W[answer] + " kell."); almak.setApples(answer, AlmaTabla.AUTO); h.postDelayed(() -> almak.showDigit(answer), answer * 520L + 600); break;
-                case 4: wrong("Hoppá! Számoljuk meg együtt mindkettőt!"); break;
-                default: wrong("Hoppá! Számoljuk meg együtt az összeset!"); break;
-            }
-        }
-    }
-
-    private void correct(String text) {
-        answered = true;
-        play(sJo, 0.9f);
-        boolean secret = rnd.nextInt(8) == 0; // titkos meglepetés
-        if (secret) {
-            say(text + " Titkos meglepetés: aranyszivárvány, és kapsz két almát! 🍎🍎");
-            muse.doAction(MuseView.A_RAINBOW);
-            addApple(2);
-        } else {
-            say(text + " Kapsz egy almát! 🍎");
-            muse.doAction(MuseView.A_CHEER);
-            addApple(1);
-        }
-        progress++;
-        if (progress >= 5) {
-            progress = 0;
-            if (level < 5) {
-                level++;
-                h.postDelayed(() -> {
-                    play(sSzint, 1f);
-                    say("Szintet léptél! Jön a " + level + ". szint: " + LEVELS[level - 1] + "!");
-                    muse.doAction(MuseView.A_STARS);
-                }, 2600);
-            } else {
-                h.postDelayed(() -> {
-                    play(sSzint, 1f);
-                    say("Minden szintet megcsináltál! Te vagy a számok kapitánya! 👑");
-                    muse.doAction(MuseView.A_STARS);
-                }, 2600);
-            }
-        }
-        saveProgress();
-        showLevel();
-        h.postDelayed(() -> {
+    private void pickDie(int o) {
+        if (o == answer) {
             hideChoices();
-            rollBtn.setText("✨ Új feladat!");
-        }, 1200);
+            kocka.show(answer);
+            kocka.setVisibility(View.VISIBLE);
+            almak.showDigit(answer);
+            success("Igen! Ezen a kockán is " + answer + " pötty van!");
+            skillCount = Math.min(12, skillCount + 1);
+            saveSkills();
+            h.postDelayed(this::nextCountRound, 2800);
+        } else {
+            wrong("Hoppá! Az a kocka " + o + " pöttyös. Számoljuk meg az almákat együtt!");
+            almak.recountCorrectly();
+            skillCount = Math.max(0, skillCount - 1);
+            saveSkills();
+        }
+    }
+
+    private void success(String text) {
+        play(sJo, 0.9f);
+        say(text);
+        if (rnd.nextInt(7) == 0) { muse.doAction(MuseView.A_RAINBOW); play(sSzint, 0.8f); } // titkos meglepetés
+        else muse.doAction(MuseView.A_CHEER);
     }
 
     private void wrong(String text) {
         play(sHoppa, 0.8f);
         muse.doAction(MuseView.A_OOPS);
         say(text);
-    }
-
-    // ------------------------------------------------------------ kockagyűjtemény
-
-    private void openPanel() {
-        if (panel != null) return;
-        panel = new FrameLayout(ctx);
-        panel.setBackgroundColor(0x99000000);
-        panel.setOnClickListener(v -> closePanel());
-        LinearLayout box = new LinearLayout(ctx);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(px(18), px(16), px(18), px(16));
-        box.setBackground(round(0xFFFFF8E6, 0xFFE9DDBF, 26));
-        box.setOnClickListener(v -> { });
-
-        box.addView(label("Kockáim"));
-        LinearLayout skins = new LinearLayout(ctx);
-        skins.setGravity(Gravity.CENTER);
-        for (int i = 0; i < KockaView.SKIN_NAMES.length; i++) {
-            final int k = i;
-            boolean open = applesEver >= KockaView.SKIN_NEED[i];
-            LinearLayout cell = new LinearLayout(ctx);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            KockaView mini = new KockaView(ctx);
-            mini.setSkin(i);
-            mini.setPip(pip);
-            mini.show(5);
-            mini.setAlpha(open ? 1f : 0.35f);
-            if (i == skin) mini.setBackground(round(0x55FFD668, 0xFFF2A82A, 14));
-            cell.addView(mini, new LinearLayout.LayoutParams(px(58), px(58)));
-            TextView n = new TextView(ctx);
-            n.setTextSize(11);
-            n.setTextColor(TEAL_DARK);
-            n.setGravity(Gravity.CENTER);
-            n.setText(open ? KockaView.SKIN_NAMES[i] : "🔒 " + KockaView.SKIN_NEED[i] + " 🍎");
-            cell.addView(n);
-            cell.setOnClickListener(v -> {
-                if (!open) { say("Ehhez még " + (KockaView.SKIN_NEED[k] - applesEver) + " almát kell gyűjteni!"); return; }
-                skin = k; prefs.edit().putInt("skin", skin).apply(); kocka.setSkin(skin);
-                closePanel(); openPanel();
-            });
-            skins.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        box.addView(skins);
-
-        box.addView(label("Mi legyen a kockán?"));
-        LinearLayout pips = new LinearLayout(ctx);
-        pips.setGravity(Gravity.CENTER);
-        for (int i = 0; i < KockaView.PIP_NAMES.length; i++) {
-            final int k = i;
-            LinearLayout cell = new LinearLayout(ctx);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            KockaView mini = new KockaView(ctx);
-            mini.setSkin(skin);
-            mini.setPip(i);
-            mini.show(4);
-            if (i == pip) mini.setBackground(round(0x55FFD668, 0xFFF2A82A, 14));
-            cell.addView(mini, new LinearLayout.LayoutParams(px(62), px(62)));
-            TextView n = new TextView(ctx);
-            n.setTextSize(12);
-            n.setTextColor(TEAL_DARK);
-            n.setGravity(Gravity.CENTER);
-            n.setText(KockaView.PIP_NAMES[i]);
-            cell.addView(n);
-            cell.setOnClickListener(v -> {
-                pip = k; prefs.edit().putInt("pip", pip).apply(); kocka.setPip(pip);
-                closePanel(); openPanel();
-            });
-            pips.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        box.addView(pips);
-
-        TextView info = new TextView(ctx);
-        info.setTextSize(13);
-        info.setTextColor(0xFF4E8F88);
-        info.setGravity(Gravity.CENTER);
-        info.setPadding(0, px(10), 0, px(6));
-        info.setText("Eddig összesen " + applesEver + " almát gyűjtöttél. Az almákkal a 🍎 gombon etetheted a kis sárkányt.");
-        box.addView(info);
-        TextView ok = choice("Kész");
-        ok.setTextSize(20);
-        ok.setOnClickListener(v -> closePanel());
-        box.addView(ok, new LinearLayout.LayoutParams(-1, px(54)));
-
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
-        bp.leftMargin = bp.rightMargin = px(18);
-        panel.addView(box, bp);
-        root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
-    }
-
-    private TextView label(String s) {
-        TextView t = new TextView(ctx);
-        t.setText(s);
-        t.setTextSize(20);
-        t.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        t.setTextColor(TEAL_DARK);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, px(8), 0, px(8));
-        return t;
-    }
-
-    private void closePanel() {
-        if (panel == null) return;
-        ((android.view.ViewGroup) panel.getParent()).removeView(panel);
-        panel = null;
-    }
-
-    /** Vissza gomb: ha nyitva a kockás panel, azt zárja be. Igaz, ha lekezelte. */
-    public boolean back() {
-        if (panel != null) { closePanel(); return true; }
-        return false;
     }
 
     // ------------------------------------------------------------ rázás = dobás
@@ -896,11 +617,14 @@ public class KockaJatek implements SensorEventListener {
         long now = SystemClock.uptimeMillis();
         if (g > 2.3f && now - lastShake > 1500) {
             lastShake = now;
-            if (panel == null && rollBtn.getVisibility() == View.VISIBLE) onMainButton();
+            onDie();
         }
     }
 
     @Override public void onAccuracyChanged(Sensor s, int a) { }
+
+    /** Vissza gomb: nincs mit bezárni. */
+    public boolean back() { return false; }
 
     /** A játék láthatóvá vált: rázásfigyelés be, kocka a helyére. */
     public void resume() {
@@ -909,7 +633,6 @@ public class KockaJatek implements SensorEventListener {
         stage.post(() -> setDice(kocka.getCount()));
     }
 
-    /** A játék eltűnt: rázásfigyelés ki. */
     public void pause() {
         if (sm != null) sm.unregisterListener(this);
     }

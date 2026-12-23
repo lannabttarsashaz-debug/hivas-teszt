@@ -47,6 +47,8 @@ public class KockaView extends View {
     private Done done;
     private String[] labels;
     private int highlight = -1; // kiemelt kocka (pl. aki nyert)
+    private boolean inviting;     // bökd meg! – a kocka hívogatóan ugrál, mellette egy kis kéz
+    private final long born = SystemClock.uptimeMillis();
     private float singleX = 0.5f; // egy kockánál hol álljon (a szélesség arányában)
     private boolean wide;         // két kockánál messzebb egymástól (a sárkány két oldalán)
     private final RectF[] hit = {new RectF(), new RectF()};
@@ -70,7 +72,13 @@ public class KockaView extends View {
     public void setLabels(String[] l) { labels = l; invalidate(); }
     public void setHighlight(int i) { highlight = i; invalidate(); }
     public boolean isRolling() { return rollStart > 0; }
+    public void setInviting(boolean on) { inviting = on; invalidate(); }
     public void setPlacement(float single, boolean wideTwo) { singleX = single; wide = wideTwo; invalidate(); }
+    private float cyFrac = 0.55f, sizeFrac = -1;
+    /** Függőleges hely (0..1) és méret a szélesség arányában (-1 = magától). */
+    public void setPlacement(float single, boolean wideTwo, float cy, float size) {
+        singleX = single; wide = wideTwo; cyFrac = cy; sizeFrac = size; invalidate();
+    }
 
     /** Csak magára a kockára koppintás számít, máshol átengedi az érintést (pl. a sárkánynak). */
     @Override
@@ -104,6 +112,7 @@ public class KockaView extends View {
         if (forced != null) for (int i = 0; i < forced.length && i < 2; i++) values[i] = forced[i];
         done = d;
         highlight = -1;
+        inviting = false;
         rollStart = SystemClock.uptimeMillis();
         rollDur = 1000 + rnd.nextInt(300);
         invalidate();
@@ -133,9 +142,10 @@ public class KockaView extends View {
         float size = Math.min(count == 1 ? Math.min(w * 0.8f, w * (1 - Math.abs(singleX - 0.5f) * 2) * 0.8f + 1)
                 : w * (wide ? 0.3f : 0.42f), (h - labelH) * 0.72f);
         if (count == 1 && singleX != 0.5f) size = Math.min(w * 0.4f, (h - labelH) * 0.72f);
+        if (sizeFrac > 0) size = Math.min(w * sizeFrac, (h - labelH) * 0.4f);
         for (int i = 0; i < count; i++) {
             float cx = count == 1 ? w * singleX : w * (i == 0 ? (wide ? 0.18f : 0.27f) : (wide ? 0.82f : 0.73f));
-            float cy = (h - labelH) * 0.55f;
+            float cy = (h - labelH) * cyFrac;
             float rot = 0, bounce = 0, sq = 0;
             if (prog < 1) {
                 float q = prog + i * 0.07f;
@@ -143,16 +153,24 @@ public class KockaView extends View {
                 rot = (float) Math.sin(q * 11 + i) * 35 * (1 - prog);
             } else if (rollStart < 0 && now - lastFlip < 260) {
                 sq = (float) Math.sin((now - lastFlip) / 260f * Math.PI) * 0.06f; // leérkezés
+            } else if (inviting) {
+                float t = (now - born) / 1000f + i * 0.4f;
+                bounce = -Math.abs((float) Math.sin(t * 3.2f)) * size * 0.07f;
             }
             drawDie(c, cx, cy + bounce, size, rot, sq, shown[i], i == highlight);
             hit[i].set(cx - size * 0.6f, cy - size * 0.6f, cx + size * 0.6f, cy + size * 0.6f);
+            if (inviting && i == count - 1) { // kis kéz mutatja, hogy ide kell bökni
+                float t = (now - born) / 1000f;
+                txt.setTextSize(size * 0.42f);
+                c.drawText("👆", cx + size * 0.32f, cy + size * 0.78f + (float) Math.sin(t * 5) * size * 0.06f, txt);
+            }
             if (labels != null && i < labels.length) {
                 txt.setTextSize(labelH * 0.62f);
                 txt.setColor(0xFF1F6F69);
                 c.drawText(labels[i], cx, h - labelH * 0.25f, txt);
             }
         }
-        if (rollStart > 0 || now - lastFlip < 300) postInvalidateOnAnimation();
+        if (rollStart > 0 || now - lastFlip < 300 || inviting) postInvalidateOnAnimation();
     }
 
     private void drawDie(Canvas c, float cx, float cy, float s, float rot, float sq, int v, boolean hl) {
