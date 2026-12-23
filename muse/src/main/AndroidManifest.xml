@@ -6,13 +6,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- hogy Muse lássa a ChatGPT appot és az indítási lehetőségeit -->
-    <queries>
-        <package android:name="com.openai.chatgpt" />
-        <package android:name="hu.lanna.musesegito" />
-        <intent><action android:name="android.intent.action.ASSIST" /></intent>
-        <intent><action android:name="android.intent.action.VOICE_COMMAND" /></intent>
-    </queries>
 
     <application
         android:label="Muse"
@@ -35,6 +28,12 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <activity
+            android:name=".KockaActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
 
         <activity
             android:name=".KalandActivity"

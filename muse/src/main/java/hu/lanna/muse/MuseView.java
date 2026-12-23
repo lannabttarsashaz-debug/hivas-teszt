@@ -38,8 +38,11 @@ public class MuseView extends View {
 
     // aranyos mozdulatok
     static final int A_NONE = 0, A_JUMP = 1, A_HEARTS = 2, A_DANCE = 3, A_SPIN = 4, A_FLY = 5,
-            A_BUBBLES = 6, A_STARS = 7, A_SNEEZE = 8, A_RAINBOW = 9, A_SNOW = 10, A_BUTTERFLY = 11;
-    private static final long[] DUR = {0, 1300, 3200, 3600, 1500, 4300, 4000, 2400, 2500, 4200, 7000, 6500};
+            A_BUBBLES = 6, A_STARS = 7, A_SNEEZE = 8, A_RAINBOW = 9, A_SNOW = 10, A_BUTTERFLY = 11,
+            // kockajáték: gondolkodik, dob, nagyon örül (konfetti), hoppá (fejrázás), bólint (számolás)
+            A_THINK = 12, A_THROW = 13, A_CHEER = 14, A_OOPS = 15, A_NOD = 16;
+    private static final long[] DUR = {0, 1300, 3200, 3600, 1500, 4300, 4000, 2400, 2500, 4200, 7000, 6500,
+            2600, 900, 2600, 1700, 450};
 
     private static final long SLEEP_AFTER_MS = 4 * 60_000; // ennyi csend után szundít el
 
@@ -133,6 +136,33 @@ public class MuseView extends View {
 
     public void jump() { jumpStart = SystemClock.uptimeMillis(); flap(); }
 
+    private boolean sleepLocked; // holdgombbal altatva: csak a holdgomb ébreszti fel
+
+    /** Holdgomb a kék nézetben: elalszik, újra megnyomva felébred. Visszaadja, hogy alszik-e. */
+    public boolean toggleSleep() {
+        if (sleepLocked) {
+            sleepLocked = false;
+            lastActivity = SystemClock.uptimeMillis();
+            setPose(WAVE, 1600);
+            flap();
+            return false;
+        }
+        goToSleep();
+        sleepLocked = true;
+        return true;
+    }
+
+    public boolean isSleepLocked() { return sleepLocked; }
+
+    /** Megeszik egy almát. */
+    public void eat() {
+        if (sleepLocked) return;
+        if (dancing) { dancing = false; danceStop = -1; }
+        act = A_NONE; jumpStart = -1;
+        lastActivity = SystemClock.uptimeMillis();
+        setPose(EAT, 2600);
+    }
+
     /** Holdgomb: Muse elalszik (a lebegő módban utána el is bújik). */
     public void goToSleep() {
         dancing = false;
@@ -145,6 +175,7 @@ public class MuseView extends View {
     /** Táncgomb: be/ki. Visszaadja, hogy most táncol-e. */
     public boolean toggleDance() {
         long now = SystemClock.uptimeMillis();
+        sleepLocked = false;
         lastActivity = now;
         if (!dancing || danceStop > 0) { // ki van kapcsolva, vagy épp most állt le
             dancing = true;
@@ -165,6 +196,7 @@ public class MuseView extends View {
     public void tap() {
         long now = SystemClock.uptimeMillis();
         lastActivity = now;
+        if (sleepLocked) return; // holdgombbal altatva: a koppintás nem ébreszti fel
         if (dancing) return; // tánc közben a gombbal lehet megállítani
         if (pose == SLEEP) { setPose(WAVE, 1600); flap(); return; }
         if (now - lastTap < 350) {
@@ -179,6 +211,7 @@ public class MuseView extends View {
 
     /** Kaland: egy adott mozdulat elindítása kívülről. */
     public void doAction(int a) {
+        sleepLocked = false;
         if (dancing) { dancing = false; danceStop = -1; }
         if (pose == SLEEP) setPose(IDLE, 0);
         startAction(a);
@@ -186,6 +219,7 @@ public class MuseView extends View {
 
     /** Kaland: Muse örül egy kicsit (vagy integet). */
     public void cheer(boolean wave) {
+        sleepLocked = false;
         if (dancing) { dancing = false; danceStop = -1; }
         act = A_NONE; jumpStart = -1;
         setPose(wave ? WAVE : HAPPY, 1800);
@@ -222,9 +256,10 @@ public class MuseView extends View {
             case A_STARS:
             case A_RAINBOW: setPose(HAPPY, DUR[a]); break;
             case A_SNOW: setPose(HAPPY, 1500); break;
+            case A_CHEER: setPose(HAPPY, DUR[a]); break;
             default: setPose(IDLE, 0);
         }
-        if (a == A_STARS || a == A_SPIN) flap();
+        if (a == A_STARS || a == A_SPIN || a == A_THROW || a == A_CHEER) flap();
     }
 
     private void setPose(int p, long durationMs) {
@@ -279,7 +314,7 @@ public class MuseView extends View {
         c.translate(-offX, -offY);
 
         // --- viselkedés
-        if (poseUntil > 0 && now >= poseUntil) {
+        if (poseUntil > 0 && now >= poseUntil && !sleepLocked) {
             if (pose == SLEEP) { setPose(WAVE, 1600); flap(); lastActivity = now; } // magától felébred
             else setPose(IDLE, 0);
         }
@@ -454,6 +489,37 @@ public class MuseView extends View {
             case A_RAINBOW:
                 aY = -0.015f * (float) Math.sin(p * Math.PI);
                 break;
+            case A_THINK: { // fejét billegeti, gondolkodik
+                float e = env(p, 0.15f, 0.2f);
+                aRot = -6 * e + (float) Math.sin(p * Math.PI * 4) * 2.5f * e;
+                aX = -0.01f * e;
+                aMouth = 0;
+                break;
+            }
+            case A_THROW: { // hátradől, aztán előre lendül és eldobja a kockát
+                if (p < 0.45f) { float e = ease(p / 0.45f); aRot = -9 * e; aY = -0.02f * e; aSY = 1 + 0.03f * e; }
+                else { float q = (p - 0.45f) / 0.55f; aRot = -9 + 21 * ease(Math.min(1, q * 2.2f)) - 12 * ease(Math.max(0, q * 2.2f - 1.2f)); aX = 0.03f * (float) Math.sin(q * Math.PI); aWing = 16 * (float) Math.sin(q * Math.PI); aMouth = 3; }
+                break;
+            }
+            case A_CHEER: { // három nagy ugrás örömében
+                float e = env(p, 0.05f, 0.1f);
+                aY = -Math.abs((float) Math.sin(p * Math.PI * 3)) * 0.13f * e;
+                aRot = (float) Math.sin(p * Math.PI * 3) * 4 * e;
+                aWing = 18 * Math.abs((float) Math.sin(p * Math.PI * 6)) * e;
+                break;
+            }
+            case A_OOPS: { // fejrázás: hoppá
+                float e = env(p, 0.1f, 0.25f);
+                aRot = (float) Math.sin(p * Math.PI * 7) * 7 * e;
+                aMouth = 1;
+                aEyes = p > 0.15f && p < 0.3f;
+                break;
+            }
+            case A_NOD: { // kis bólintás számolás közben
+                float q = (float) Math.sin(p * Math.PI);
+                aY = 0.012f * q; aSY = 1 - 0.03f * q; aRot = 3 * q; aMouth = 2;
+                break;
+            }
             case A_BUTTERFLY:
                 // a pillangó leszállásakor kicsit felnéz és örül
                 if (p > 0.33f && p < 0.62f) aRot = -2.5f * (float) Math.sin((p - 0.33f) / 0.29f * Math.PI);
@@ -531,7 +597,57 @@ public class MuseView extends View {
             case A_STARS: drawStarBurst(c, p); break;
             case A_SNEEZE: drawSneeze(c, p); break;
             case A_BUTTERFLY: drawButterflyPath(c, p, t); break;
+            case A_THINK: drawQuestion(c, p, t); break;
+            case A_CHEER: drawConfetti(c, p); break;
+            case A_OOPS: drawDrop(c, p); break;
         }
+    }
+
+    private void drawQuestion(Canvas c, float p, float t) {
+        float e = env(p, 0.12f, 0.2f);
+        for (int i = 0; i < 3; i++) {
+            float q = (p * 1.4f + i * 0.33f) % 1f;
+            float x = 790 + i * 55 + (float) Math.sin(q * 6 + i) * 12;
+            float y = 260 - q * 170;
+            fxText.setTextSize(80 + i * 22);
+            fxText.setColor(i == 1 ? 0xFF2E9C8F : 0xFFE0A93A);
+            fxText.setAlpha((int) (255 * e * Math.min(1, Math.min(q * 4, (1 - q) * 3))));
+            c.drawText("?", x, y, fxText);
+        }
+    }
+
+    private void drawConfetti(Canvas c, float p) {
+        int[] cols = {0xFFFF6FA5, 0xFFFFD45A, 0xFF5BC8B8, 0xFF9B7BFF, 0xFFFF9F43, 0xFF7FE3D6};
+        for (int i = 0; i < 36; i++) {
+            float st = r(i, 7) * 0.25f;
+            float q = (p - st) / 0.75f;
+            if (q <= 0 || q >= 1) continue;
+            double a = -Math.PI / 2 + (r(i, 1) - 0.5f) * 2.6f;
+            float sp = 420 + r(i, 2) * 380;
+            float x = 511 + (float) Math.cos(a) * sp * q;
+            float y = 330 + (float) Math.sin(a) * sp * q + 620 * q * q;
+            fx.setColor(cols[i % cols.length]);
+            fx.setAlpha((int) (255 * Math.min(1, (1 - q) * 3)));
+            c.save();
+            c.translate(x, y);
+            c.rotate(q * 720 * (r(i, 3) - 0.5f) * 2);
+            c.drawRect(-14, -7, 14, 7, fx);
+            c.restore();
+        }
+    }
+
+    private void drawDrop(Canvas c, float p) {
+        float e = env(p, 0.15f, 0.3f);
+        float y = 230 + p * 70;
+        fx.setColor(0xFF7FC8F0);
+        fx.setAlpha((int) (220 * e));
+        c.drawCircle(270, y, 26, fx);
+        Path d = new Path();
+        d.moveTo(270, y - 62); d.lineTo(247, y - 10); d.lineTo(293, y - 10); d.close();
+        c.drawPath(d, fx);
+        fx.setColor(0xFFFFFFFF);
+        fx.setAlpha((int) (200 * e));
+        c.drawCircle(262, y - 6, 7, fx);
     }
 
     private void drawShape(Canvas c, Path shape, float x, float y, float size, float rot, int color, int alpha) {

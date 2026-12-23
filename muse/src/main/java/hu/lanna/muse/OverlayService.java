@@ -5,10 +5,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
@@ -26,18 +24,12 @@ import android.widget.TextView;
 
 /**
  * Teljes képernyős Muse más appok (pl. a ChatGPT hangmódja) fölött, csillagos háttérrel.
- * Koppintás: aranyos mozdulat, dupla koppintás: alma, gomb: tánc. Elküldeni az értesítésből lehet.
- * Ha a ChatGPT-t is Muse indította, megvárja, amíg a segítő elindítja a hangmódot,
- * és csak utána takarja el a képernyőt (különben a segítő nem tudna a gombra koppintani).
+ * Koppintás: aranyos mozdulat, dupla koppintás: alma, gomb: tánc. Elküldeni a holdgombbal vagy az értesítésből lehet.
  */
 public class OverlayService extends Service {
 
     public static final String ACTION_STOP = "hu.lanna.muse.STOP";
-    public static final String ACTION_HIDE_FROM_HELPER = "hu.lanna.muse.HIDE";
-    public static final String ACTION_VOICE_STARTED = "hu.lanna.muse.VOICE_STARTED";
-    public static final String EXTRA_WAIT = "waitForVoice";
     private static final String CHANNEL = "muse";
-    private static final long MAX_WAIT_MS = 7000;
 
     public static volatile boolean running;
     public static volatile String lastError;
@@ -49,7 +41,7 @@ public class OverlayService extends Service {
     private DisplayManager dm;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int displayId = -1;
-    private boolean shown, hiddenByHelper, receiversOn, sleeping;
+    private boolean shown, receiversOn, sleeping;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -71,31 +63,9 @@ public class OverlayService extends Service {
             return START_NOT_STICKY;
         }
         init();
-        if (!shown) {
-            // ha a segítő még megnyomja a hangmód gombját, Muse lyukkal jön elő a jobb felső sarokban
-            hole = intent != null && intent.getBooleanExtra(EXTRA_WAIT, false);
-            show();
-            if (hole) handler.postDelayed(closeHole, MAX_WAIT_MS);
-        }
+        if (!shown) show();
         return START_NOT_STICKY;
     }
-
-    private boolean hole;          // most van-e lyuk a jobb felső sarokban
-    private android.view.View holeFiller; // a lyuktól balra eső felső sáv (csak ég)
-    private final Runnable closeHole = this::closeHole;
-
-    private final BroadcastReceiver receiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            if (ACTION_HIDE_FROM_HELPER.equals(i.getAction())) {
-                hiddenByHelper = true;
-                stopSelf();
-            } else if (ACTION_VOICE_STARTED.equals(i.getAction())) {
-                // a segítő megnyomta a hangmód gombját: kicsit később bezárjuk a lyukat
-                handler.removeCallbacks(closeHole);
-                handler.postDelayed(closeHole, 600);
-            }
-        }
-    };
 
     private Notification buildNotification() {
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -118,11 +88,6 @@ public class OverlayService extends Service {
         receiversOn = true;
         running = true;
         dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
-        IntentFilter f = new IntentFilter();
-        f.addAction(ACTION_HIDE_FROM_HELPER);
-        f.addAction(ACTION_VOICE_STARTED);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);
-        else registerReceiver(receiver, f);
         dm.registerDisplayListener(displayListener, handler);
     }
 
@@ -195,7 +160,7 @@ public class OverlayService extends Service {
         blp.rightMargin = (int) (130 * dp);
         root.addView(dance, blp);
 
-        // holdgomb: Muse elalszik, elhallgat a hangmód, és Muse elbújik – ezt egy kisgyerek is érti
+        // holdgomb: Muse elalszik, és elbújik – ezt egy kisgyerek is érti
         final TextView moon = new TextView(ctx);
         moon.setGravity(Gravity.CENTER);
         moon.setTextSize(30);
@@ -228,7 +193,6 @@ public class OverlayService extends Service {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         try {
-            if (hole && displayId == Display.DEFAULT_DISPLAY) openHole(ctx, lp);
             wm.addView(root, lp);
             lastError = null;
         } catch (Throwable e) {
@@ -246,68 +210,7 @@ public class OverlayService extends Service {
         b.setText(on ? "♫" : "♪");
     }
 
-    // ------------------------------------------------------------ lyuk a hangmód gombjának
-
-    /** A képernyő mérete pixelben (a rendszersávokkal együtt). */
-    private android.graphics.Point screenSize(Context ctx) {
-        android.util.DisplayMetrics dmx = new android.util.DisplayMetrics();
-        //noinspection deprecation
-        ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dmx);
-        return new android.graphics.Point(dmx.widthPixels, dmx.heightPixels);
-    }
-
-    /**
-     * Két ablak: a fő ablak a lyuk alatt kezdődik, egy keskeny sáv pedig a lyuktól balra
-     * tölti ki a tetejét. A lyukban a ChatGPT gombja látszik, és oda a segítő koppintása átmegy.
-     */
-    private void openHole(Context ctx, WindowManager.LayoutParams main) {
-        android.graphics.Point sz = screenSize(ctx);
-        int holeLeft = (int) (sz.x * 0.78f);
-        int holeBottom = (int) (sz.y * 0.14f);
-        main.height = sz.y - holeBottom;
-        main.width = sz.x;
-        main.y = holeBottom;
-        main.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
-        muse.setVirtual(sz.x, sz.y, 0, holeBottom);
-
-        MuseView strip = new MuseView(ctx, true);
-        strip.setVirtual(sz.x, sz.y, 0, 0);
-        holeFiller = strip;
-        WindowManager.LayoutParams sl = new WindowManager.LayoutParams(holeLeft, holeBottom,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT);
-        sl.gravity = Gravity.TOP | Gravity.START;
-        sl.x = 0; sl.y = 0;
-        if (Build.VERSION.SDK_INT >= 28) {
-            sl.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        }
-        try { wm.addView(strip, sl); } catch (Throwable ignored) { holeFiller = null; }
-    }
-
-    /** A hangmód elindult: Muse kitölti az egész képernyőt. */
-    private void closeHole() {
-        if (!hole) return;
-        hole = false;
-        if (holeFiller != null && wm != null) {
-            try { wm.removeView(holeFiller); } catch (Throwable ignored) { }
-        }
-        holeFiller = null;
-        if (root != null && lp != null && muse != null) {
-            lp.y = 0;
-            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
-            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
-            muse.setVirtual(0, 0, 0, 0);
-            try { wm.updateViewLayout(root, lp); } catch (Throwable ignored) { }
-        }
-    }
-
     private void removeWindow() {
-        if (holeFiller != null && wm != null) {
-            try { wm.removeView(holeFiller); } catch (Throwable ignored) { }
-            holeFiller = null;
-        }
         if (root != null && wm != null) {
             try { wm.removeView(root); } catch (Throwable ignored) { }
         }
@@ -318,15 +221,8 @@ public class OverlayService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (receiversOn) {
-            try { unregisterReceiver(receiver); } catch (Throwable ignored) { }
-            dm.unregisterDisplayListener(displayListener);
-        }
+        if (receiversOn) dm.unregisterDisplayListener(displayListener);
         removeWindow();
-        // ha Muse elbújik, a segítő leállíthatja a ChatGPT hangmódját (ha ez be van kapcsolva nála)
-        if (!hiddenByHelper) {
-            sendBroadcast(new Intent("hu.lanna.muse.STOP_VOICE").setPackage(ChatGpt.HELPER_PKG));
-        }
         running = false;
         super.onDestroy();
     }
