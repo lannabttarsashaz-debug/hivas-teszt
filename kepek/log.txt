@@ -1,0 +1,21 @@
+1080 2400 2.625
+kek pid 5163 crash: 
+var pid 5163 crash: 
+megjott pid 5163 crash: 
+lada pid 5163 crash: 
+beall pid 5163 crash: 
+vege pid 5163 crash: 
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="lista">[{&quot;id&quot;:&quot;jelenet&quot;,&quot;nev&quot;:&quot;Anna szivárványos partija.png&quot;,&quot;ido&quot;:2000,&quot;uj&quot;:false,&quot;atl&quot;:false},{&quot;id&quot;:&quot;targy&quot;,&quot;nev&quot;:&quot;Csillagbarát.png&quot;,&quot;ido&quot;:3000,&quot;uj&quot;:false,&quot;atl&quot;:true}]</string>
+    <long name="varIdo" value="1798062378996" />
+    <string name="cim">http://10.0.2.2:8000/exec</string>
+    <int name="var" value="0" />
+</map>
+
+total 168
+-rw------- 1 u0_a86 u0_a86 98934 2026-12-23 21:46 jelenet.webp
+-rw------- 1 u0_a86 u0_a86 19796 2026-12-23 21:46 jelenet_k.webp
+-rw------- 1 u0_a86 u0_a86 33574 2026-12-23 21:47 targy.webp
+-rw------- 1 u0_a86 u0_a86  9488 2026-12-23 21:47 targy_k.webp
+
