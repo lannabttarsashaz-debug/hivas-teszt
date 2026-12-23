@@ -80,9 +80,9 @@ public class KockaJatek implements SensorEventListener {
     private SensorManager sm;
     private long lastShake;
 
-    public KockaJatek(Context c, Runnable back) {
+    public KockaJatek(Context c, Runnable backAction) {
         ctx = c;
-        onBack = back;
+        onBack = backAction;
         dp = ctx.getResources().getDisplayMetrics().density;
         prefs = ctx.getSharedPreferences("kocka", Context.MODE_PRIVATE);
         apples = prefs.getInt("apples", 0);
