@@ -46,12 +46,13 @@ public class SetupActivity extends Activity {
 
         head("A kis sárkány");
         button("Kék háttér (tánc, alvás)", () -> startActivity(new Intent(this, MainActivity.class).putExtra("stage", true)));
+        button("Esti kaland 📖", () -> startActivity(new Intent(this, KalandActivity.class)));
         button("Kockakaland 🎲", () -> startActivity(new Intent(this, KockaActivity.class)));
 
         head("Lebegés más appok fölött");
         android.content.SharedPreferences prefs = getSharedPreferences("muse", MODE_PRIVATE);
         boolean lebeg = prefs.getBoolean("lebeg", true);
-        text(lebeg ? "BE: megnyitáskor a kis sárkány mindig felül marad, a kezdőgomb sem tünteti el. Kilépni az értesítés „Muse pihen” gombjával lehet."
+        text(lebeg ? "BE: megnyitáskor a kis sárkány mindig felül marad, a kezdőgomb sem tünteti el. Kilépni az értesítés „Kilépés” gombjával lehet."
                 : "KI: sima appként nyílik meg.", 14, lebeg ? 0xFF8CE99A : 0xFFE6DDF7);
         button(lebeg ? "Lebegő mód kikapcsolása" : "Lebegő mód bekapcsolása", () -> {
             prefs.edit().putBoolean("lebeg", !lebeg).apply();
@@ -61,11 +62,16 @@ public class SetupActivity extends Activity {
         text(overlay ? "Engedély megvan ✓" : "Ehhez kell a „Megjelenítés más appok fölött” engedély.", 14, overlay ? 0xFF8CE99A : 0xFFFFB3B3);
         if (!overlay) button("Engedély megadása", () -> startActivity(new Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+        if (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
+            text("Az értesítés is kell hozzá, mert azzal lehet kilépni.", 14, 0xFFFFB3B3);
+            button("Értesítés engedélyezése", () -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        }
         button("A kis sárkány most a többi app fölött", () -> {
-            if (!Settings.canDrawOverlays(this)) { toastText("Előbb add meg az engedélyt."); return; }
+            if (!MainActivity.canFloat(this)) { toastText("Előbb add meg a hiányzó engedélyt."); return; }
             startForegroundService(new Intent(this, OverlayService.class));
         });
-        text("Lebegő módban a 🌙 gombbal vagy az értesítés „Muse pihen” gombjával lehet elküldeni.", 12, 0xAAE6DDF7);
+        text("Lebegő módban az értesítés „Kilépés” gombjával lehet elküldeni. A 🌙 csak elaltatja.", 12, 0xAAE6DDF7);
         if (OverlayService.lastError != null) text(OverlayService.lastError, 12, 0xFFFFB3B3);
 
         setContentView(sv);

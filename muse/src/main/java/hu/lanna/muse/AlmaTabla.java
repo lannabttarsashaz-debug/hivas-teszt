@@ -20,6 +20,8 @@ import android.view.View;
  */
 public class AlmaTabla extends View {
 
+    private static final int MAX = 18; // két oldal 9–9 almája is kifér
+
     public static final int AUTO = 0, TAP = 1, FEED = 2, QUIET = 3;
 
     public interface Listener {
@@ -36,15 +38,15 @@ public class AlmaTabla extends View {
     private int n, mode, groupA, groupB;
     private boolean groups;
     private String mid = "+";
-    private int[] badge = new int[12];     // a kiírt szám az alma alatt (0 = nincs)
-    private long[] badgeAt = new long[12];
-    private long[] goneAt = new long[12];  // FEED: mikor ette meg (0 = még megvan)
+    private int[] badge = new int[MAX];     // a kiírt szám az alma alatt (0 = nincs)
+    private long[] badgeAt = new long[MAX];
+    private long[] goneAt = new long[MAX];  // FEED: mikor ette meg (0 = még megvan)
     private int counted, fed;
     private int gen;
     private long shownAt;
     private int digit = -1;
     private long digitAt;
-    private final float[] ax = new float[12], ay = new float[12];
+    private final float[] ax = new float[MAX], ay = new float[MAX];
     private float ar;
 
     public AlmaTabla(Context c) {
@@ -60,9 +62,9 @@ public class AlmaTabla extends View {
 
     private void reset(int count, int m) {
         gen++;
-        n = Math.max(0, Math.min(12, count));
+        n = Math.max(0, Math.min(MAX, count));
         mode = m;
-        badge = new int[12]; badgeAt = new long[12]; goneAt = new long[12];
+        badge = new int[MAX]; badgeAt = new long[MAX]; goneAt = new long[MAX];
         counted = 0; fed = 0; digit = -1;
         shownAt = SystemClock.uptimeMillis();
     }
@@ -106,16 +108,14 @@ public class AlmaTabla extends View {
     /** Segítség: mindent újraszámol helyesen, lassan. */
     public void recountCorrectly() {
         gen++;
-        badge = new int[12];
+        mode = QUIET; // közben a bökés ne zavarjon bele a számozásba
+        badge = new int[MAX];
         counted = 0;
         autoBadges(null, 250);
         invalidate();
     }
 
     public void showDigit(int d) { digit = d; digitAt = SystemClock.uptimeMillis(); invalidate(); }
-
-    public int getFed() { return fed; }
-    public int getCount() { return n; }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
@@ -239,7 +239,7 @@ public class AlmaTabla extends View {
             int inRow = Math.min(3, cnt - row * 3);
             float off = (3 - inRow) * cw / 2f;
             ax[from + i] = x0 + off + cw * (col + 0.5f);
-            ay[from + i] = h * 0.4f + (row - (rows - 1) / 2f) * ch;
+            ay[from + i] = h * (rows > 2 ? 0.5f : 0.4f) + (row - (rows - 1) / 2f) * ch;
         }
     }
 }

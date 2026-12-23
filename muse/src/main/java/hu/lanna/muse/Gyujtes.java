@@ -23,13 +23,13 @@ final class Gyujtes {
     /** Hány csillag van már meg a következő eszközből (0..4). */
     static int starsTowardNext(Context c) { return hatched(c) ? PER : stars(c) % PER; }
 
-    /** Egy csillag. Visszaadja az ezzel megszerzett eszköz számát, ALL-t ha kikelt a tojás, különben -1-et. */
+    /** Egy csillag. Visszaadja az ezzel megszerzett eszköz számát, különben -1-et (az utolsóval a tojás is kikel). */
     static int addStar(Context c) {
         int before = stars(c);
         if (before >= ALL * PER) return -1;
         int now = before + 1;
         p(c).edit().putInt("stars", now).apply();
-        if (now % PER == 0) return now / PER == ALL ? ALL : now / PER - 1;
+        if (now % PER == 0) return now / PER - 1;
         return -1;
     }
 

@@ -18,7 +18,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (startFloating()) return;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (android.os.Build.VERSION.SDK_INT >= 28) { // a csillagos ég a kamera melletti sávba is kerüljön
             WindowManager.LayoutParams a = getWindow().getAttributes();
             a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -28,6 +27,7 @@ public class MainActivity extends Activity {
                 () -> startActivity(new Intent(this, KockaActivity.class)),
                 () -> startActivity(new Intent(this, KalandActivity.class)));
         setContentView(kek.getView());
+        if (getIntent().getBooleanExtra("dance", false)) kek.startDance();
     }
 
     @Override
@@ -42,6 +42,12 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    /** A lebegéshez a megjelenítés és az értesítés is kell: az értesítés az egyetlen kijárat. */
+    static boolean canFloat(android.content.Context c) {
+        return android.provider.Settings.canDrawOverlays(c)
+                && c.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
+    }
+
     /**
      * Lebegő mód (alapból be): a kis sárkány a többi app fölé kerül, ez az ablak bezárul.
      * Ha még nincs engedély, a beállítások jönnek. Igaz, ha ez az ablak bezárult.
@@ -49,7 +55,7 @@ public class MainActivity extends Activity {
     private boolean startFloating() {
         if (getIntent().getBooleanExtra("stage", false)) return false; // parancsikonról: sima nézet
         if (!getSharedPreferences("muse", MODE_PRIVATE).getBoolean("lebeg", true)) return false;
-        if (!android.provider.Settings.canDrawOverlays(this)) {
+        if (!canFloat(this)) {
             startActivity(new Intent(this, SetupActivity.class));
         } else {
             startForegroundService(new Intent(this, OverlayService.class));

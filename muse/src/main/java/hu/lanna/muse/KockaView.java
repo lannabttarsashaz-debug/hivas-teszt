@@ -73,7 +73,6 @@ public class KockaView extends View {
     public void setHighlight(int i) { highlight = i; invalidate(); }
     public boolean isRolling() { return rollStart > 0; }
     public void setInviting(boolean on) { inviting = on; invalidate(); }
-    public void setPlacement(float single, boolean wideTwo) { singleX = single; wide = wideTwo; invalidate(); }
     private float cyFrac = 0.55f, sizeFrac = -1;
     /** Függőleges hely (0..1) és méret a szélesség arányában (-1 = magától). */
     public void setPlacement(float single, boolean wideTwo, float cy, float size) {
@@ -100,11 +99,6 @@ public class KockaView extends View {
         invalidate();
     }
 
-    /** Dobás: a végén a done-t hívja a kidobott értékekkel. */
-    public void roll(Done d) {
-        roll(d, null);
-    }
-
     /** Dobás előre megadott eredménnyel (null = véletlen). */
     public void roll(Done d, int[] forced) {
         if (rollStart > 0) return;
@@ -115,6 +109,15 @@ public class KockaView extends View {
         inviting = false;
         rollStart = SystemClock.uptimeMillis();
         rollDur = 1000 + rnd.nextInt(300);
+        invalidate();
+    }
+
+    /** Félbehagyja a dobást (játékváltáskor), az eredményt már nem jelenti. */
+    public void cancelRoll() {
+        rollStart = -1;
+        done = null;
+        lastFlip = 0;
+        shown[0] = values[0]; shown[1] = values[1];
         invalidate();
     }
 
@@ -159,15 +162,21 @@ public class KockaView extends View {
             }
             drawDie(c, cx, cy + bounce, size, rot, sq, shown[i], i == highlight);
             hit[i].set(cx - size * 0.6f, cy - size * 0.6f, cx + size * 0.6f, cy + size * 0.6f);
-            if (inviting && i == count - 1) { // kis kéz mutatja, hogy ide kell bökni
+            if (inviting && i == (labels != null ? 0 : count - 1)) { // kis kéz mutatja, hogy ide kell bökni
                 float t = (now - born) / 1000f;
                 txt.setTextSize(size * 0.42f);
                 c.drawText("👆", cx + size * 0.32f, cy + size * 0.78f + (float) Math.sin(t * 5) * size * 0.06f, txt);
             }
             if (labels != null && i < labels.length) {
-                txt.setTextSize(labelH * 0.62f);
+                // a felirat (koronákkal együtt) mindig elfér a saját felén
+                float ts = labelH * 0.62f, maxW = w * 0.46f;
+                txt.setTextSize(ts);
+                float tw = txt.measureText(labels[i]);
+                if (tw > maxW) { txt.setTextSize(ts * maxW / tw); tw = maxW; }
+                float lo = (count == 1 ? 0 : i * w / 2f) + tw / 2 + w * 0.02f;
+                float hi = (count == 1 ? w : (i + 1) * w / 2f) - tw / 2 - w * 0.02f;
                 txt.setColor(0xFF1F6F69);
-                c.drawText(labels[i], cx, h - labelH * 0.25f, txt);
+                c.drawText(labels[i], Math.max(lo, Math.min(hi, cx)), h - labelH * 0.25f, txt);
             }
         }
         if (rollStart > 0 || now - lastFlip < 300 || inviting) postInvalidateOnAnimation();

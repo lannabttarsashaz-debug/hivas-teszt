@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -31,6 +32,8 @@ public class KekNezet {
     private final float dp;
     private FrameLayout panel;
     private ObjectAnimator propAnim;
+    private boolean appleFlying;  // egyszerre egy alma repül
+    private long eatingUntil;
 
     public KekNezet(Context c, Runnable onDice, Runnable onStory) {
         ctx = c;
@@ -57,15 +60,18 @@ public class KekNezet {
         TextView dice = button("🎲", 28);
         TextView story = button("📖", 28);
         moon.setOnClickListener(v -> {
-            style(moon, muse.toggleSleep());
-            style(dance, false);
-            dance.setText("♪");
+            stopTool(); // egy félbehagyott eszköz ne ébressze fel később
+            boolean asleep = muse.toggleSleep();
+            resetButtons();
+            style(moon, asleep);
+            root.setKeepScreenOn(!asleep); // ha alszik, a képernyő is elaludhat
         });
         dance.setOnClickListener(v -> {
+            stopTool();
             boolean on = muse.toggleDance();
+            resetButtons();
             style(dance, on);
             dance.setText(on ? "♫" : "♪");
-            style(moon, false);
         });
         dice.setOnClickListener(v -> onDice.run());
         story.setOnClickListener(v -> onStory.run());
@@ -99,8 +105,12 @@ public class KekNezet {
         tlp.topMargin = px(42);
         root.addView(tools, tlp);
 
+        root.setKeepScreenOn(true);
         refresh();
     }
+
+    /** A „Táncoló kis sárkány” parancsikonhoz: rögtön táncolni kezd. */
+    public void startDance() { dance.performClick(); }
 
     public View getView() { return root; }
 
@@ -113,7 +123,24 @@ public class KekNezet {
         return false;
     }
 
-    public void destroy() { h.removeCallbacksAndMessages(null); if (propAnim != null) propAnim.cancel(); }
+    public void destroy() { stopTool(); }
+
+    /** Hold és tánc gomb alaphelyzetbe. */
+    private void resetButtons() {
+        style(moon, false);
+        style(dance, false);
+        dance.setText("♪");
+        root.setKeepScreenOn(true);
+    }
+
+    /** A folyamatban lévő eszköz vagy alma eltűnik, a hozzá időzített mozdulatok is elmaradnak. */
+    private void stopTool() {
+        h.removeCallbacksAndMessages(null);
+        if (propAnim != null) { propAnim.cancel(); propAnim = null; }
+        prop.animate().cancel();
+        prop.setVisibility(View.GONE);
+        appleFlying = false;
+    }
 
     private int px(float d) { return (int) (d * dp); }
 
@@ -139,22 +166,31 @@ public class KekNezet {
     // ------------------------------------------------------------ etetés
 
     private void feed() {
-        if (!Gyujtes.useApple(ctx)) {
-            muse.doAction(MuseView.A_THINK); // nincs alma: elgondolkodik, a kosár megrázkódik
-            appleBtn.animate().translationX(px(8)).setDuration(60).withEndAction(() ->
-                    appleBtn.animate().translationX(-px(8)).setDuration(60).withEndAction(() ->
-                            appleBtn.animate().translationX(0).setDuration(60).start()).start()).start();
+        // alszik, vagy még az előzőt eszi: az alma a kosárban marad
+        if (muse.isSleepLocked()) { shakeBasket(); return; }
+        if (appleFlying || SystemClock.uptimeMillis() < eatingUntil) return;
+        resetButtons();
+        if (Gyujtes.apples(ctx) <= 0) { // nincs alma: elgondolkodik
+            muse.doAction(MuseView.A_THINK);
+            shakeBasket();
             return;
         }
-        refresh();
-        style(moon, false);
-        style(dance, false);
-        dance.setText("♪");
-        // az alma a kosárból a szájához repül, aztán megeszi
-        flyProp("🍎", 60, 600, 470, 600, () -> {
+        // az alma a kosárból a szájához repül; csak akkor fogy el, amikor tényleg megeszi
+        flyProp("🍎", 60, 600, 470, () -> {
+            appleFlying = false;
             prop.setVisibility(View.GONE);
+            if (!Gyujtes.useApple(ctx)) return;
+            refresh();
+            eatingUntil = SystemClock.uptimeMillis() + 2600;
             muse.eat();
         });
+        appleFlying = true;
+    }
+
+    private void shakeBasket() {
+        appleBtn.animate().translationX(px(8)).setDuration(60).withEndAction(() ->
+                appleBtn.animate().translationX(-px(8)).setDuration(60).withEndAction(() ->
+                        appleBtn.animate().translationX(0).setDuration(60).start()).start()).start();
     }
 
     // ------------------------------------------------------------ gyűjtőtábla és eszközök
@@ -248,68 +284,65 @@ public class KekNezet {
 
     /** Egy eszköz használata: odarepül a kis sárkányhoz, és ő reagál rá. */
     private void useTool(int i) {
-        style(moon, false);
-        style(dance, false);
-        dance.setText("♪");
+        resetButtons();
         if (muse.isSleepLocked()) muse.toggleSleep();
         String e = Gyujtes.EMOJI[i];
         switch (i) {
             case 0: // fésű: a fején ide-oda
-                flyProp(e, 150, 511, 190, 0, () -> { wiggle("translationX", -px(30), px(30), 260, 3200); muse.doAction(MuseView.A_STARS); hideLater(3300); });
+                flyProp(e, 150, 511, 190, () -> { wiggle("translationX", -px(30), px(30), 260, 3200); muse.doAction(MuseView.A_STARS); hideLater(3300); });
                 break;
             case 1: // szappan: dörzsölés, buborékok
-                flyProp(e, 160, 511, 640, 0, () -> { wiggle("rotation", -25, 25, 220, 3600); muse.doAction(MuseView.A_BUBBLES); hideLater(3700); });
+                flyProp(e, 160, 511, 640, () -> { wiggle("rotation", -25, 25, 220, 3600); muse.doAction(MuseView.A_BUBBLES); hideLater(3700); });
                 break;
             case 2: // fogkefe: a szájánál sikál
-                flyProp(e, 150, 650, 470, 0, () -> { wiggle("rotation", -20, 20, 140, 3400); muse.doAction(MuseView.A_NOD); h.postDelayed(() -> muse.doAction(MuseView.A_STARS), 3000); hideLater(3500); });
+                flyProp(e, 150, 650, 470, () -> { wiggle("rotation", -20, 20, 140, 3400); muse.doAction(MuseView.A_NOD); h.postDelayed(() -> muse.doAction(MuseView.A_STARS), 3000); hideLater(3500); });
                 break;
             case 3: // cumisüveg: iszik
-                flyProp(e, 150, 640, 470, 0, () -> { prop.setRotation(-35); muse.eat(); hideLater(2700); });
+                flyProp(e, 150, 640, 470, () -> { prop.setRotation(-35); muse.eat(); hideLater(2700); });
                 break;
             case 4: // plüssmaci: megöleli
-                flyProp(e, 200, 720, 700, 0, () -> { muse.doAction(MuseView.A_HEARTS); wiggle("rotation", -8, 8, 500, 4000); hideLater(4200); });
+                flyProp(e, 200, 720, 700, () -> { muse.doAction(MuseView.A_HEARTS); wiggle("rotation", -8, 8, 500, 4000); hideLater(4200); });
                 break;
             case 5: // ragtapasz: az arcára, puszi
-                flyProp(e, 110, 390, 470, 0, () -> { muse.doAction(MuseView.A_HEARTS); hideLater(10000); });
+                flyProp(e, 110, 390, 470, () -> { muse.doAction(MuseView.A_HEARTS); hideLater(10000); });
                 break;
             case 6: // masni: a fejére
-                flyProp(e, 170, 650, 150, 0, () -> { muse.cheer(false); h.postDelayed(() -> muse.doAction(MuseView.A_HEARTS), 1500); hideLater(15000); });
+                flyProp(e, 170, 650, 150, () -> { muse.cheer(false); h.postDelayed(() -> muse.doAction(MuseView.A_HEARTS), 1500); hideLater(15000); });
                 break;
             case 7: // lufi: felszáll vele
-                flyProp(e, 210, 860, 300, 0, () -> { muse.doAction(MuseView.A_FLY); wiggle("translationY", -px(40), 0, 900, 4300); hideLater(4400); });
+                flyProp(e, 210, 860, 300, () -> { muse.doAction(MuseView.A_FLY); wiggle("translationY", -px(40), 0, 900, 4300); hideLater(4400); });
                 break;
             case 8: // labda: pattog, ugrál vele
-                flyProp(e, 160, 830, 900, 0, () -> {
+                flyProp(e, 160, 830, 900, () -> {
                     wiggle("translationY", -px(120), 0, 380, 4000);
                     for (int k = 0; k < 3; k++) h.postDelayed(() -> muse.doAction(MuseView.A_JUMP), 300 + k * 1300L);
                     hideLater(4100);
                 });
                 break;
             case 9: // fürdőkád: habfürdő
-                flyProp(e, 330, 511, 900, 0, () -> { muse.doAction(MuseView.A_BUBBLES); h.postDelayed(() -> muse.doAction(MuseView.A_BUBBLES), 4000); hideLater(8000); });
+                flyProp(e, 330, 511, 900, () -> { muse.doAction(MuseView.A_BUBBLES); h.postDelayed(() -> muse.doAction(MuseView.A_BUBBLES), 4000); hideLater(8000); });
                 break;
             case 10: // pizsizokni: a lábára
-                flyProp(e, 150, 511, 950, 0, () -> { muse.doAction(MuseView.A_HEARTS); hideLater(10000); });
+                flyProp(e, 150, 511, 950, () -> { muse.doAction(MuseView.A_HEARTS); hideLater(10000); });
                 break;
             case 11: // esernyő: eső helyett hó esik, de ő száraz marad
-                flyProp(e, 300, 511, 40, 0, () -> { muse.doAction(MuseView.A_SNOW); hideLater(7000); });
+                flyProp(e, 300, 511, 40, () -> { muse.doAction(MuseView.A_SNOW); hideLater(7000); });
                 break;
             case 12: // mesekönyv: figyel, aztán szívecskék
-                flyProp(e, 190, 760, 820, 0, () -> { muse.doAction(MuseView.A_THINK); h.postDelayed(() -> muse.doAction(MuseView.A_HEARTS), 2800); hideLater(6000); });
+                flyProp(e, 190, 760, 820, () -> { muse.doAction(MuseView.A_THINK); h.postDelayed(() -> muse.doAction(MuseView.A_HEARTS), 2800); hideLater(6000); });
                 break;
             case 13: // ágyacska: lefekszik aludni
-                flyProp(e, 330, 511, 930, 0, () -> { muse.goToSleep(); h.postDelayed(() -> muse.cheer(true), 8000); hideLater(8000); });
+                flyProp(e, 330, 511, 930, () -> { muse.goToSleep(); h.postDelayed(() -> muse.cheer(true), 8000); hideLater(8000); });
                 break;
             default: // éjjeli lámpa: csillagok, aztán elalszik
-                flyProp(e, 190, 880, 720, 0, () -> { muse.doAction(MuseView.A_STARS); h.postDelayed(muse::goToSleep, 2600); h.postDelayed(() -> muse.cheer(true), 10000); hideLater(10000); });
+                flyProp(e, 190, 880, 720, () -> { muse.doAction(MuseView.A_STARS); h.postDelayed(muse::goToSleep, 2600); h.postDelayed(() -> muse.cheer(true), 10000); hideLater(10000); });
                 break;
         }
     }
 
     /** Az eszköz (emoji) alulról odarepül a kép (1024×1024) egy pontjára, aztán lefut a teendő. */
-    private void flyProp(String emoji, float sizeImg, float ix, float iy, float unused, Runnable arrived) {
-        h.removeCallbacksAndMessages(null);
-        if (propAnim != null) { propAnim.cancel(); propAnim = null; }
+    private void flyProp(String emoji, float sizeImg, float ix, float iy, Runnable arrived) {
+        stopTool();
         float[] pt = muse.toView(ix, iy);
         prop.setText(emoji);
         prop.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(px(36), sizeImg * pt[2]));

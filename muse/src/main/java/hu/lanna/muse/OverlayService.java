@@ -5,11 +5,12 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
@@ -17,27 +18,25 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.view.Display;
 import android.view.Gravity;
-import android.view.MotionEvent;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 
 /**
  * Lebegő mód: a kis sárkány mindig a többi app fölött marad (a kezdőgomb sem tünteti el),
- * így a gyerek nem tudja véletlenül elnyomni. Kék nézet és Kockakaland váltható benne.
- * Kilépni csak az értesítés „Muse pihen” gombjával lehet.
+ * így a gyerek nem tudja véletlenül elnyomni. Kék nézet, Kockakaland és esti kaland váltható benne.
+ * Kilépni csak az értesítés „Kilépés” gombjával lehet; ha elhúzzák az értesítést, azonnal visszajön.
  */
 public class OverlayService extends Service {
 
     public static final String ACTION_STOP = "hu.lanna.muse.STOP";
+    private static final String ACTION_RENOTIFY = "hu.lanna.muse.RENOTIFY";
     private static final String CHANNEL = "muse";
 
-    public static volatile boolean running;
     public static volatile String lastError;
 
     private WindowManager wm;
     private FrameLayout root;
-    private MuseView muse;
     private WindowManager.LayoutParams lp;
     private DisplayManager dm;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -59,7 +58,7 @@ public class OverlayService extends Service {
                 startForeground(1, buildNotification());
             }
         } catch (Throwable e) {
-            lastError = "Muse nem tudott megjelenni: " + e.getMessage();
+            lastError = "A kis sárkány nem tudott megjelenni: " + e.getMessage();
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -70,16 +69,19 @@ public class OverlayService extends Service {
 
     private Notification buildNotification() {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Muse", NotificationManager.IMPORTANCE_LOW));
-        }
+        // a meglévő csatorna nevét is frissíti
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "A kis sárkány", NotificationManager.IMPORTANCE_LOW));
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, OverlayService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
+        // Android 14-től a folyamatos értesítés is elhúzható: ilyenkor újra kirakjuk, mert ez a kijárat
+        PendingIntent again = PendingIntent.getService(this, 2,
+                new Intent(this, OverlayService.class).setAction(ACTION_RENOTIFY), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.star_on)
                 .setContentTitle("A kis sárkány itt van ✨")
-                .setContentText("Kilépés: „Muse pihen”")
-                .addAction(new Notification.Action.Builder(null, "Muse pihen", stop).build())
+                .setContentText("A „Kilépés” gombbal lehet elküldeni")
+                .setDeleteIntent(again)
+                .addAction(new Notification.Action.Builder(null, "Kilépés", stop).build())
                 .setOngoing(true)
                 .build();
     }
@@ -87,10 +89,21 @@ public class OverlayService extends Service {
     private void init() {
         if (receiversOn) return;
         receiversOn = true;
-        running = true;
         dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         dm.registerDisplayListener(displayListener, handler);
+        IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(screenReceiver, f);
     }
+
+    /** Kikapcsolt képernyőnél ne szóljon a zene, és a rázás se dobjon. */
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            boolean on = Intent.ACTION_SCREEN_ON.equals(i.getAction());
+            if (game != null && screen == GAME) { if (on) game.resume(); else game.pause(); }
+            if (story != null) { if (on) story.resume(); else story.pause(); }
+        }
+    };
 
     // ------------------------------------------------------------ kijelzők
 
@@ -134,22 +147,18 @@ public class OverlayService extends Service {
         if (Build.VERSION.SDK_INT >= 30) {
             ctx = ctx.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
         }
+        windowCtx = ctx;
         wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
-        final float dp = ctx.getResources().getDisplayMetrics().density;
 
         root = new FrameLayout(ctx);
-        kek = new KekNezet(ctx, () -> showGame(true), () -> {
-            // az esti kaland nem lebeg: Muse elbújik, és megnyílik a mese
-            startActivity(new Intent(this, KalandActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            stopSelf();
-        });
+        kek = new KekNezet(ctx, () -> showScreen(GAME), () -> showScreen(STORY));
         root.addView(kek.getView(), new FrameLayout.LayoutParams(-1, -1));
 
         // a Kockakaland ugyanebben a lebegő ablakban, a kék nézet fölött
-        game = new KockaJatek(ctx, () -> showGame(false));
-        game.getView().setVisibility(android.view.View.GONE);
+        game = new KockaJatek(ctx, () -> showScreen(KEK));
+        game.getView().setVisibility(View.GONE);
         root.addView(game.getView(), new FrameLayout.LayoutParams(-1, -1));
-        if (gameShown) showGame(true); // kijelzőváltás után ott folytatja
+        showScreen(screen); // kijelzőváltás után ott folytatja
 
         lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -164,60 +173,60 @@ public class OverlayService extends Service {
             wm.addView(root, lp);
             lastError = null;
         } catch (Throwable e) {
-            lastError = "Ezen a kijelzőn (" + displayId + ") nem engedi a rendszer: " + e.getMessage();
-            if (displayId != Display.DEFAULT_DISPLAY) attachTo(dm.getDisplay(Display.DEFAULT_DISPLAY));
+            int failed = displayId;
+            removeWindow();
+            lastError = "Ezen a kijelzőn (" + failed + ") nem engedi a rendszer: " + e.getMessage();
+            if (failed != Display.DEFAULT_DISPLAY) attachTo(dm.getDisplay(Display.DEFAULT_DISPLAY));
+            else stopSelf();
         }
     }
 
-    private static void styleDance(TextView b, boolean on, float dp) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(on ? 0xFFD8A53A : 0x553D2A6B);
-        bg.setStroke((int) (2 * dp), on ? 0xFFFFE9A8 : 0x99D8B76A);
-        b.setBackground(bg);
-        b.setText(on ? "♫" : "♪");
-    }
-
-    private static TextView roundButton(Context ctx, String s, float dp) {
-        TextView t = new TextView(ctx);
-        t.setGravity(Gravity.CENTER);
-        t.setTextSize(28);
-        t.setTextColor(0xFFFFF4D6);
-        styleDance(t, false, dp);
-        t.setText(s);
-        t.setElevation(6 * dp);
-        return t;
-    }
-
-    private KockaJatek game;
+    private static final int KEK = 0, GAME = 1, STORY = 2;
+    private int screen = KEK;
+    private Context windowCtx;
     private KekNezet kek;
-    private boolean gameShown;
+    private KockaJatek game;
+    private KalandNezet story; // csak addig létezik, amíg látszik
 
-    /** Váltás a kék nézet és a Kockakaland között. */
-    private void showGame(boolean on) {
-        gameShown = on;
-        if (game == null) return;
-        game.getView().setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);
-        if (on) game.resume(); else game.pause();
-        if (!on && kek != null) kek.refresh();
+    /** Váltás a kék nézet, a Kockakaland és az esti kaland között; ami nem látszik, nem is rajzol. */
+    private void showScreen(int s) {
+        if (root == null) return;
+        screen = s;
+        if (s == STORY && story == null) {
+            story = new KalandNezet(windowCtx, () -> showScreen(KEK));
+            root.addView(story.getView(), new FrameLayout.LayoutParams(-1, -1));
+        } else if (s != STORY) closeStory();
+        kek.getView().setVisibility(s == KEK ? View.VISIBLE : View.GONE);
+        game.getView().setVisibility(s == GAME ? View.VISIBLE : View.GONE);
+        if (s == GAME) game.resume(); else game.pause();
+        if (s == KEK) kek.refresh();
+    }
+
+    private void closeStory() {
+        if (story == null) return;
+        story.destroy();
+        if (root != null) root.removeView(story.getView());
+        story = null;
     }
 
     private void removeWindow() {
+        closeStory();
         if (game != null) { game.destroy(); game = null; }
         if (kek != null) { kek.destroy(); kek = null; }
         if (root != null && wm != null) {
             try { wm.removeView(root); } catch (Throwable ignored) { }
         }
         root = null;
-        muse = null;
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (receiversOn) dm.unregisterDisplayListener(displayListener);
+        if (receiversOn) {
+            dm.unregisterDisplayListener(displayListener);
+            unregisterReceiver(screenReceiver);
+        }
         removeWindow();
-        running = false;
         super.onDestroy();
     }
 }

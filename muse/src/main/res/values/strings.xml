@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sc_setup">Beállítások</string>
-    <string name="sc_dance">Táncoló Muse</string>
-    <string name="sc_float">Lebegő Muse</string>
-    <string name="widget_desc">Koppints Musera, és indul a ChatGPT hangmód</string>
+    <string name="sc_dance">Táncoló kis sárkány</string>
+    <string name="widget_desc">Koppints a kis sárkányra, és előjön</string>
 </resources>

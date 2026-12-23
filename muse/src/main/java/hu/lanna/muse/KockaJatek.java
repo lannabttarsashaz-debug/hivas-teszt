@@ -51,6 +51,10 @@ public class KockaJatek implements SensorEventListener {
     private final Runnable onBack;
     private final FrameLayout root;
     private final Handler h = new Handler(Looper.getMainLooper());
+    // az ünneplés külön időzítőn fut, így játékváltáskor sem szakad félbe és nem ragad a képernyőn
+    private final Handler partyHandler = new Handler(Looper.getMainLooper());
+    private boolean celebrating;
+    private int rollId; // játékváltás után a régi dobás eredménye már nem számít
     private final Random rnd = new Random();
     private final SharedPreferences prefs;
     private final float dp;
@@ -193,6 +197,12 @@ public class KockaJatek implements SensorEventListener {
         cl.topMargin = px(6);
         col.addView(chat, cl);
 
+        // méretváltozáskor (telefon nyitása-csukása) a kocka és a sárkány a helyére áll
+        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) stage.post(() -> { if (mode != M_FEJTORO) setDice(kocka.getCount()); });
+        });
+        root.setKeepScreenOn(true);
+
         loadSounds();
         sm = (SensorManager) ctx.getSystemService(Context.SENSOR_SERVICE);
         setMode(prefs.getInt("mode", M_DOBAS));
@@ -263,6 +273,10 @@ public class KockaJatek implements SensorEventListener {
         mode = m;
         prefs.edit().putInt("mode", m).apply();
         busy = false;
+        roundActive = false;
+        awaitingJudge = false;
+        rollId++;
+        kocka.cancelRoll();
         h.removeCallbacksAndMessages(null);
         for (int i = 0; i < 5; i++) {
             boolean on = i == m;
@@ -328,7 +342,7 @@ public class KockaJatek implements SensorEventListener {
     // ------------------------------------------------------------ dobás
 
     private void onDie() {
-        if (busy || kocka.isRolling() || mode == M_FEJTORO) return;
+        if (busy || celebrating || kocka.isRolling() || mode == M_FEJTORO) return;
         if (choiceRow.getVisibility() == View.VISIBLE) return; // előbb válaszolni kell
         if (mode == M_SZAMOLAS && (twist == TW_KOCKAVALASZTO || roundActive)) return;
         busy = true;
@@ -344,7 +358,8 @@ public class KockaJatek implements SensorEventListener {
         } else if (mode == M_SZAMOLAS) {
             forced = new int[]{1 + rnd.nextInt(countMax())};
         }
-        kocka.roll(this::rolled, forced);
+        final int id = ++rollId;
+        kocka.roll(v -> { if (id == rollId) rolled(v); }, forced);
     }
 
     private int countMax() { return Math.min(6, 3 + skillCount / 2); }
@@ -415,10 +430,9 @@ public class KockaJatek implements SensorEventListener {
     private void allCounted(int n) {
         if (mode == M_DOBAS) {
             almak.showDigit(n);
-            say(n + "! Ennyi alma van. Anna újra dobhat." + (ticks[mode] % 2 == 1 ? " Kapott egy csillagot! ⭐" : ""));
+            say(n + "! Ennyi alma van. Anna újra dobhat." + starEvery(2));
             muse.doAction(n == 6 ? MuseView.A_STARS : rnd.nextBoolean() ? MuseView.A_HEARTS : MuseView.A_JUMP);
             play(sJo, 0.6f);
-            starEvery(2);
             busy = false;
             invite();
         } else if (mode == M_OSSZEADAS) {
@@ -460,44 +474,48 @@ public class KockaJatek implements SensorEventListener {
 
     private void duel(int a, int b) {
         almak.setGroups(a, b, a > b ? ">" : a < b ? "<" : "=", false);
+        String line;
         if (a > b) {
             crownsAnna++;
             kocka.setHighlight(0);
-            say("Párbaj: Anna " + a + ", kis sárkány " + b + ". Anna nyert! A kis sárkány gratulál.");
+            line = "Párbaj: Anna " + a + ", kis sárkány " + b + ". Anna nyert! A kis sárkány gratulál.";
             muse.doAction(MuseView.A_HEARTS);
             play(sJo, 0.8f);
         } else if (b > a) {
             crownsDragon++;
             kocka.setHighlight(1);
-            say("Párbaj: Anna " + a + ", kis sárkány " + b + ". Most a kis sárkány nyert! Hihi!");
+            line = "Párbaj: Anna " + a + ", kis sárkány " + b + ". Most a kis sárkány nyert! Hihi!";
             muse.doAction(MuseView.A_CHEER);
             play(sPukk, 0.8f);
         } else {
-            say("Párbaj: mindketten " + a + "-t dobtak. Döntetlen!");
+            line = "Párbaj: mindketten " + a + "-t dobtak. Döntetlen!";
             muse.doAction(MuseView.A_STARS);
             play(sJo, 0.6f);
         }
-        if (crownsAnna >= 5 || crownsDragon >= 5) { // nagy ünneplés, aztán újra
-            boolean annaWon = crownsAnna >= 5;
+        duelLabels();
+        if (crownsAnna >= 5 || crownsDragon >= 5) { // nagy ünneplés, aztán újra; addig nem lehet dobni
+            say(line + (crownsAnna >= 5 ? " Anna megszerezte az ötödik koronát! Ő a párbaj királynője!"
+                    : " A kis sárkánynak lett öt koronája! Kezdjük újra?") + reward());
             h.postDelayed(() -> {
                 play(sSzint, 1f);
                 muse.doAction(MuseView.A_RAINBOW);
-                say(annaWon ? "Anna megszerezte az ötödik koronát! Ő a párbaj királynője! Jár egy csillag." : "A kis sárkánynak lett öt koronája! Jár egy csillag a játékért, kezdjük újra?");
                 crownsAnna = 0; crownsDragon = 0;
                 duelLabels();
-                reward();
+                busy = false;
+                invite();
             }, 1600);
+        } else {
+            say(line + starEvery(2));
+            busy = false;
+            invite();
         }
-        duelLabels();
-        starEvery(2);
-        busy = false;
-        invite();
     }
 
     // ------------------------------------------------------------ számolás csavarokkal
 
     private void nextCountRound() {
         if (mode != M_SZAMOLAS) return;
+        if (celebrating) { h.postDelayed(this::nextCountRound, 400); return; }
         hideChoices();
         almak.clear();
         kocka.setVisibility(View.VISIBLE);
@@ -593,6 +611,7 @@ public class KockaJatek implements SensorEventListener {
     private void answerAdd(int n) {
         if (n == answer) {
             hideChoices();
+            busy = true; // az ünneplés végéig nem lehet dobni
             almak.showDigit(answer);
             success("Igen, " + answer + "! Fejben is ki tudta számolni!");
             skillAdd = Math.min(12, skillAdd + 1);
@@ -642,10 +661,9 @@ public class KockaJatek implements SensorEventListener {
 
     private void success(String text) {
         play(sJo, 0.9f);
-        say(text + (mode == M_FEJTORO ? " Kapott egy almát! 🍎" : " Kapott egy csillagot! ⭐"));
+        say(text + reward());
         if (rnd.nextInt(7) == 0) { muse.doAction(MuseView.A_RAINBOW); play(sSzint, 0.8f); } // titkos meglepetés
         else muse.doAction(MuseView.A_CHEER);
-        reward();
     }
 
     private final int[] ticks = new int[5];
@@ -654,23 +672,40 @@ public class KockaJatek implements SensorEventListener {
      * Jutalom: összeadás, számolás és párbaj végén csillag; fejtörőért alma, és minden 2. után csillag is.
      * 5 csillagonként új gondoskodó eszköz.
      */
-    private void reward() {
-        if (mode == M_FEJTORO) {
-            Gyujtes.addApple(ctx);
-            if (++ticks[mode] % 2 == 0) giveStar(); else pulse();
-        } else giveStar();
+    private String reward() {
+        if (mode != M_FEJTORO) return giveStar();
+        Gyujtes.addApple(ctx);
+        boolean star = ++ticks[mode] % 2 == 0 && !Gyujtes.hatched(ctx);
+        if (star) giveStar(); else pulse();
+        return star ? " Kapott egy almát és egy csillagot! 🍎⭐" : " Kapott egy almát! 🍎";
     }
 
     /** Minden „every”-edik alkalommal csillag (szabad dobás, párbaj körök). */
-    private void starEvery(int every) {
-        if (++ticks[mode] % every == 0) giveStar();
+    private String starEvery(int every) { return ++ticks[mode] % every == 0 ? giveStar() : ""; }
+
+    /** Csillag; ha már mind megvan, akkor alma. Visszaadja, mit írjon ki a ChatGPT-nek. */
+    private String giveStar() {
+        if (Gyujtes.hatched(ctx)) {
+            Gyujtes.addApple(ctx);
+            pulse();
+            return " Már minden csillag megvan, ezért egy almát kapott! 🍎";
+        }
+        int got = Gyujtes.addStar(ctx);
+        if (got >= 0) {
+            celebrating = true;
+            long end = 1400 + PARTY_MS;
+            partyHandler.postDelayed(() -> celebrate(got), 1400);
+            if (Gyujtes.hatched(ctx)) { // az utolsó eszköz után a tojás is kikel
+                partyHandler.postDelayed(() -> celebrate(Gyujtes.ALL), end);
+                end += PARTY_MS;
+            }
+            partyHandler.postDelayed(() -> celebrating = false, end);
+        }
+        pulse();
+        return " Kapott egy csillagot! ⭐";
     }
 
-    private void giveStar() {
-        int got = Gyujtes.addStar(ctx);
-        if (got >= 0) h.postDelayed(() -> celebrate(got), 1400);
-        pulse();
-    }
+    private static final long PARTY_MS = 3800; // egy ünneplés hossza
 
     private void pulse() {
         updateGauge();
@@ -696,14 +731,15 @@ public class KockaJatek implements SensorEventListener {
         muse.doAction(MuseView.A_RAINBOW);
         say(egg ? "Megvan mind a 15 eszköz! Kikelt a sárkánytojás: a kis sárkánynak lett egy bébi barátja!"
                 : "Anna megszerezte az új eszközt: " + Gyujtes.NEV[idx] + "! A kék nézetben a 🧰 gombnál tudja használni a kis sárkányon.");
-        h.postDelayed(() -> big.animate().alpha(0).scaleX(0.3f).scaleY(0.3f).setDuration(500)
-                .withEndAction(() -> root.removeView(big)).start(), 3200);
+        partyHandler.postDelayed(() -> big.animate().alpha(0).scaleX(0.3f).scaleY(0.3f).setDuration(450).start(), 3200);
+        partyHandler.postDelayed(() -> root.removeView(big), PARTY_MS - 100);
     }
 
     // ------------------------------------------------------------ almás fejtörők
 
     private void nextPuzzle() {
         if (mode != M_FEJTORO) return;
+        if (celebrating) { h.postDelayed(this::nextPuzzle, 400); return; }
         hideChoices();
         almak.clear();
         int kinds = skillLogic < 2 ? 1 : skillLogic < 4 ? 2 : skillLogic < 6 ? 3 : 4;
@@ -842,7 +878,6 @@ public class KockaJatek implements SensorEventListener {
     public void resume() {
         Sensor acc = sm != null ? sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) : null;
         if (acc != null) sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_GAME);
-        stage.post(() -> { if (mode != M_FEJTORO) setDice(kocka.getCount()); });
     }
 
     public void pause() {
@@ -851,6 +886,7 @@ public class KockaJatek implements SensorEventListener {
 
     public void destroy() {
         pause();
+        partyHandler.removeCallbacksAndMessages(null);
         h.removeCallbacksAndMessages(null);
         if (sp != null) { sp.release(); sp = null; }
     }

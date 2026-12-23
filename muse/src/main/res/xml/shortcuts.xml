@@ -7,6 +7,7 @@
             android:targetPackage="hu.lanna.muse"
             android:targetClass="hu.lanna.muse.MainActivity">
             <extra android:name="stage" android:value="true" />
+            <extra android:name="dance" android:value="true" />
         </intent>
     </shortcut>
     <shortcut android:shortcutId="setup" android:enabled="true"

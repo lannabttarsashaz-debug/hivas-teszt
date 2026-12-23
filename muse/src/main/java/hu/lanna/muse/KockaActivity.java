@@ -3,7 +3,6 @@ package hu.lanna.muse;
 import android.app.Activity;
 import android.os.Bundle;
 import android.view.View;
-import android.view.WindowManager;
 
 /** A Kockakaland nem lebegő változata (ha a lebegő mód ki van kapcsolva). */
 public class KockaActivity extends Activity {
@@ -13,7 +12,6 @@ public class KockaActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         game = new KockaJatek(this, this::finish);
         setContentView(game.getView());
     }

@@ -163,7 +163,7 @@ public class MuseView extends View {
         setPose(EAT, 2600);
     }
 
-    /** Holdgomb: Muse elalszik (a lebegő módban utána el is bújik). */
+    /** Elalszik, amíg valami fel nem ébreszti. */
     public void goToSleep() {
         dancing = false;
         danceStop = -1;
@@ -217,7 +217,7 @@ public class MuseView extends View {
         startAction(a);
     }
 
-    /** Kaland: Muse örül egy kicsit (vagy integet). */
+    /** Kaland: örül egy kicsit (vagy integet). */
     public void cheer(boolean wave) {
         sleepLocked = false;
         if (dancing) { dancing = false; danceStop = -1; }
@@ -234,10 +234,10 @@ public class MuseView extends View {
 
     /** A sárkánykép egy pontja (1024×1024-es képen) hol van a képernyőn (a nézeten belül). */
     public float[] toView(float ix, float iy) {
-        int w = virtW > 0 ? virtW : getWidth(), h = virtH > 0 ? virtH : getHeight();
+        int w = getWidth(), h = getHeight();
         float s = scale(w, h);
         float baseY = h - (h - CH * s) / 2f;
-        return new float[]{w / 2f + (ix - (CX0 + CX1) / 2f) * s - offX, baseY + (iy - CY1) * s - offY, s};
+        return new float[]{w / 2f + (ix - (CX0 + CX1) / 2f) * s, baseY + (iy - CY1) * s, s};
     }
 
     private int randomAction() {
@@ -273,30 +273,16 @@ public class MuseView extends View {
         updateShader();
     }
 
-    // „Virtuális” teljes képernyő: ha az ablak csak a képernyő egy része (pl. lyuk van a sarokban),
-    // a sárkány és az ég ugyanott rajzolódik, mintha az egész képernyőn lenne.
-    private int virtW, virtH, offX, offY;
-
-    public void setVirtual(int vw, int vh, int ox, int oy) {
-        virtW = vw; virtH = vh; offX = ox; offY = oy;
-        updateShader();
-        invalidate();
-    }
-
     private void updateShader() {
-        int h = virtH > 0 ? virtH : getHeight();
+        int h = getHeight();
         if (stage && h > 0) bgPaint.setShader(new LinearGradient(0, 0, 0, h, 0xFF1D1640, 0xFF3D2A6B, Shader.TileMode.CLAMP));
     }
-
-    private float zoom = 1f;
-
-    public void setZoom(float z) { zoom = z; }
 
     // A sárkány tényleges területe a képen (szárnyakkal, minden pózban), ehhez igazítjuk a méretet.
     private static final float CX0 = 60f, CY0 = 55f, CX1 = 962f, CY1 = 1000f;
     private static final float CW = CX1 - CX0, CH = CY1 - CY0;
 
-    private float scale(int w, int h) { return Math.min(w / CW, h / CH) * 0.98f * zoom; }
+    private float scale(int w, int h) { return Math.min(w / CW, h / CH) * 0.98f; }
 
     // ------------------------------------------------------------ rajzolás
 
@@ -309,9 +295,8 @@ public class MuseView extends View {
     protected void onDraw(Canvas c) {
         long now = SystemClock.uptimeMillis();
         float t = (now - start) / 1000f;
-        int w = virtW > 0 ? virtW : getWidth(), h = virtH > 0 ? virtH : getHeight();
+        int w = getWidth(), h = getHeight();
         c.save();
-        c.translate(-offX, -offY);
 
         // --- viselkedés
         if (poseUntil > 0 && now >= poseUntil && !sleepLocked) {
@@ -812,7 +797,7 @@ public class MuseView extends View {
         }
     }
 
-    /** Pillangó: berepül, körbeszállja Muset, leül a szarvára, aztán elrepül. */
+    /** Pillangó: berepül, körbeszállja a kis sárkányt, leül a szarvára, aztán elrepül. */
     private void drawButterflyPath(Canvas c, float p, float t) {
         float x, y, flapSpeed = 26;
         boolean facingLeft;
@@ -885,8 +870,7 @@ public class MuseView extends View {
 
     /** Igaz, ha a pont a sárkány körülbelüli területére esik. */
     public boolean hitsDragon(float x, float y) {
-        int w = virtW > 0 ? virtW : getWidth(), h = virtH > 0 ? virtH : getHeight();
-        x += offX; y += offY;
+        int w = getWidth(), h = getHeight();
         float s = scale(w, h);
         float dw = CW * s, dh = CH * s;
         float left = (w - dw) / 2f, top = (h - dh) / 2f;

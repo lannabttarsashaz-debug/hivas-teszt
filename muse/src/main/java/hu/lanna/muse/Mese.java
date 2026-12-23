@@ -85,8 +85,7 @@ final class Mese {
             + "Amikor meglátta a kicsinyét, olyan boldogan trombitált, hogy a fák levelei is megremegtek. "
             + "Az ormányával magához ölelte Pötyit, aztán a Sárkánymentőket is.\n\n"
             + "– Köszönöm, hogy megmentettétek a kicsinyemet! – mondta. – Nagyon bátrak voltatok.\n\n"
-            + "Pötyi odaszaladt Annához, és az ormányával egy nagy, masnis dobozt nyújtott át.\n\n"
-            + "– Ezt nektek hoztam. Ez az én kedvenc kincsem. Mostantól a tiétek, hogy mindig emlékezzetek rám.\n\n"
+            + "Pötyi odaszaladt Annához, és az ormányával megsimogatta a karját.\n\n"
             + "A kis sárkány ugrált örömében.\n\n"
-            + "– Kapitány, nyisd ki! Nyomd meg a dobozt!";
+            + "– Szuper voltál, kapitány! – kiáltotta. – Ezért igazi mentőmatrica jár!";
 }
