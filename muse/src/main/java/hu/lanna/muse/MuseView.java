@@ -209,7 +209,7 @@ public class MuseView extends View {
         startAction(randomAction());
     }
 
-    /** Kaland: egy adott mozdulat elindítása kívülről. */
+    /** Egy adott mozdulat elindítása kívülről. */
     public void doAction(int a) {
         sleepLocked = false;
         if (dancing) { dancing = false; danceStop = -1; }
@@ -217,19 +217,13 @@ public class MuseView extends View {
         startAction(a);
     }
 
-    /** Kaland: örül egy kicsit (vagy integet). */
+    /** Örül egy kicsit (vagy integet). */
     public void cheer(boolean wave) {
         sleepLocked = false;
         if (dancing) { dancing = false; danceStop = -1; }
         act = A_NONE; jumpStart = -1;
         setPose(wave ? WAVE : HAPPY, 1800);
         flap();
-    }
-
-    /** Kaland: tánc be (true) vagy ki (false). */
-    public void setDancing(boolean on) {
-        boolean now = dancing && danceStop < 0;
-        if (on != now) toggleDance();
     }
 
     /** A sárkánykép egy pontja (1024×1024-es képen) hol van a képernyőn (a nézeten belül). */

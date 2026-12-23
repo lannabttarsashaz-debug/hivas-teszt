@@ -1,27 +1,30 @@
 package hu.lanna.muse;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 import android.widget.Toast;
 
-/** Az esti kaland sima appként (amikor a lebegő mód ki van kapcsolva). */
-public class KalandActivity extends Activity {
+/** Az esti rutin sima appként (amikor a lebegő mód ki van kapcsolva). */
+public class RutinActivity extends Activity {
 
-    private KalandNezet kaland;
+    private RutinNezet rutin;
     private long lastBack;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        kaland = new KalandNezet(this, this::finish);
-        setContentView(kaland.getView());
+        rutin = new RutinNezet(this, this::finish,
+                () -> startActivity(new Intent(this, RutinSzerkeszto.class)), () -> { });
+        setContentView(rutin.getView());
     }
 
-    /** Egy véletlen vissza-húzás ne zárja be a mesét. */
+    /** Egy véletlen vissza-húzás ne zárja be a rutint. */
     @Override
     public void onBackPressed() {
+        if (rutin.back()) return;
         long now = SystemClock.uptimeMillis();
         if (now - lastBack < 2500) { super.onBackPressed(); return; }
         lastBack = now;
@@ -32,18 +35,19 @@ public class KalandActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideBars();
-        kaland.resume();
+        rutin.refresh();
+        rutin.resume();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        kaland.pause();
+        rutin.pause();
     }
 
     @Override
     protected void onDestroy() {
-        kaland.destroy();
+        rutin.destroy();
         super.onDestroy();
     }
 

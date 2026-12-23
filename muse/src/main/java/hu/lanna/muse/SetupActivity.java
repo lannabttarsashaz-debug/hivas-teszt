@@ -46,7 +46,8 @@ public class SetupActivity extends Activity {
 
         head("A kis sárkány");
         button("Kék háttér (tánc, alvás)", () -> startActivity(new Intent(this, MainActivity.class).putExtra("stage", true)));
-        button("Esti kaland 📖", () -> startActivity(new Intent(this, KalandActivity.class)));
+        button("Esti rutin ⏳", () -> startActivity(new Intent(this, RutinActivity.class)));
+        button("Esti rutin szerkesztése ✏️", () -> startActivity(new Intent(this, RutinSzerkeszto.class)));
         button("Kockakaland 🎲", () -> startActivity(new Intent(this, KockaActivity.class)));
 
         head("Lebegés más appok fölött");

@@ -17,6 +17,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // a törölt mese mentett állása se maradjon a telefonon
+        getSharedPreferences("muse", MODE_PRIVATE).edit().remove("kalandOldal").remove("kalandIdo").remove("kalandNema").apply();
         if (startFloating()) return;
         if (android.os.Build.VERSION.SDK_INT >= 28) { // a csillagos ég a kamera melletti sávba is kerüljön
             WindowManager.LayoutParams a = getWindow().getAttributes();
@@ -25,7 +27,7 @@ public class MainActivity extends Activity {
         }
         kek = new KekNezet(this,
                 () -> startActivity(new Intent(this, KockaActivity.class)),
-                () -> startActivity(new Intent(this, KalandActivity.class)));
+                () -> startActivity(new Intent(this, RutinActivity.class)));
         setContentView(kek.getView());
         if (getIntent().getBooleanExtra("dance", false)) kek.startDance();
     }

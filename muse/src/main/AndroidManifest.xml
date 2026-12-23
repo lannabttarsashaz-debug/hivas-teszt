@@ -37,11 +37,18 @@
             android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
 
         <activity
-            android:name=".KalandActivity"
+            android:name=".RutinActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|uiMode"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+
+        <activity
+            android:name=".RutinSzerkeszto"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <activity
             android:name=".SetupActivity"

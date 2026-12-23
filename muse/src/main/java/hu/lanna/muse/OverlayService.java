@@ -10,7 +10,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.Icon;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Handler;
@@ -24,16 +29,18 @@ import android.widget.FrameLayout;
 
 /**
  * Lebegő mód: a kis sárkány mindig a többi app fölött marad (a kezdőgomb sem tünteti el),
- * így a gyerek nem tudja véletlenül elnyomni. Kék nézet, Kockakaland és esti kaland váltható benne.
+ * így a gyerek nem tudja véletlenül elnyomni. Kék nézet, Kockakaland és esti rutin váltható benne.
  * Kilépni csak az értesítés „Kilépés” gombjával lehet; ha elhúzzák az értesítést, azonnal visszajön.
  */
 public class OverlayService extends Service {
 
     public static final String ACTION_STOP = "hu.lanna.muse.STOP";
+    public static final String ACTION_HIDE = "hu.lanna.muse.HIDE"; // amíg a szerkesztő nyitva van
     private static final String ACTION_RENOTIFY = "hu.lanna.muse.RENOTIFY";
     private static final String CHANNEL = "muse";
 
     public static volatile String lastError;
+    public static volatile boolean visible; // látszik-e most a lebegő ablak
 
     private WindowManager wm;
     private FrameLayout root;
@@ -51,6 +58,12 @@ public class OverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_HIDE.equals(action) && shown) {
+            shown = false;
+            removeWindow();
+            return START_NOT_STICKY;
+        }
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -63,7 +76,8 @@ public class OverlayService extends Service {
             return START_NOT_STICKY;
         }
         init();
-        if (!shown) show();
+        if (!shown && !ACTION_RENOTIFY.equals(action)) show();
+        scheduleRutin();
         return START_NOT_STICKY;
     }
 
@@ -76,15 +90,60 @@ public class OverlayService extends Service {
         // Android 14-től a folyamatos értesítés is elhúzható: ilyenkor újra kirakjuk, mert ez a kijárat
         PendingIntent again = PendingIntent.getService(this, 2,
                 new Intent(this, OverlayService.class).setAction(ACTION_RENOTIFY), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.star_on)
-                .setContentTitle("A kis sárkány itt van ✨")
-                .setContentText("A „Kilépés” gombbal lehet elküldeni")
+        Notification.Builder nb = new Notification.Builder(this, CHANNEL);
+        if (Rutin.fut(this)) { // valódi visszaszámláló, az állapotsorban pedig a hátralévő percek száma
+            int m = Rutin.hatra(this);
+            boolean all = Rutin.mindKesz(this);
+            String t = all ? "Minden kész, jöhet az alvás!" : Rutin.terelo(this) + " Még hátravan: " + Rutin.hatravan(this) + ".";
+            nb.setSmallIcon(numberIcon(m > 0 ? String.valueOf(m) : "!"))
+                    .setContentTitle("⏳ Esti rutin: " + Rutin.idoSzoveg(this))
+                    .setContentText(t)
+                    .setStyle(new Notification.BigTextStyle().bigText(t))
+                    .setWhen(Rutin.vege(this)).setShowWhen(true)
+                    .setUsesChronometer(true).setChronometerCountDown(true);
+        } else {
+            nb.setSmallIcon(android.R.drawable.star_on)
+                    .setContentTitle("A kis sárkány itt van ✨")
+                    .setContentText("A „Kilépés” gombbal lehet elküldeni");
+        }
+        return nb
+                .setOnlyAlertOnce(true)
                 .setDeleteIntent(again)
                 .addAction(new Notification.Action.Builder(null, "Kilépés", stop).build())
                 .setOngoing(true)
                 .build();
     }
+
+    private static Icon numberIcon(String s) {
+        Bitmap b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFFFFFFF);
+        p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(s.length() > 1 ? 80 : 92);
+        new Canvas(b).drawText(s, 48, 48 - (p.ascent() + p.descent()) / 2, p);
+        return Icon.createWithBitmap(b);
+    }
+
+    private boolean rutinShown; // az értesítés most a rutint mutatja
+
+    /** Futó esti rutinnál percenként frissíti az értesítést (akkor is, ha épp más nézet látszik). */
+    private void scheduleRutin() {
+        handler.removeCallbacks(rutinTick);
+        handler.post(rutinTick);
+    }
+
+    private final Runnable rutinTick = new Runnable() {
+        @Override public void run() {
+            boolean fut = Rutin.fut(OverlayService.this);
+            if (fut || rutinShown) getSystemService(NotificationManager.class).notify(1, buildNotification());
+            rutinShown = fut;
+            if (!fut) return;
+            long left = (Rutin.vege(OverlayService.this) - System.currentTimeMillis()) % 60_000;
+            if (left <= 0) left += 60_000;
+            handler.postDelayed(this, left + 200);
+        }
+    };
 
     private void init() {
         if (receiversOn) return;
@@ -101,7 +160,8 @@ public class OverlayService extends Service {
         @Override public void onReceive(Context c, Intent i) {
             boolean on = Intent.ACTION_SCREEN_ON.equals(i.getAction());
             if (game != null && screen == GAME) { if (on) game.resume(); else game.pause(); }
-            if (story != null) { if (on) story.resume(); else story.pause(); }
+            if (rutin != null) { if (on) rutin.resume(); else rutin.pause(); }
+            if (on) scheduleRutin();
         }
     };
 
@@ -151,7 +211,7 @@ public class OverlayService extends Service {
         wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
 
         root = new FrameLayout(ctx);
-        kek = new KekNezet(ctx, () -> showScreen(GAME), () -> showScreen(STORY));
+        kek = new KekNezet(ctx, () -> showScreen(GAME), () -> showScreen(RUTIN));
         root.addView(kek.getView(), new FrameLayout.LayoutParams(-1, -1));
 
         // a Kockakaland ugyanebben a lebegő ablakban, a kék nézet fölött
@@ -172,6 +232,7 @@ public class OverlayService extends Service {
         try {
             wm.addView(root, lp);
             lastError = null;
+            visible = true;
         } catch (Throwable e) {
             int failed = displayId;
             removeWindow();
@@ -181,36 +242,39 @@ public class OverlayService extends Service {
         }
     }
 
-    private static final int KEK = 0, GAME = 1, STORY = 2;
+    private static final int KEK = 0, GAME = 1, RUTIN = 2;
     private int screen = KEK;
     private Context windowCtx;
     private KekNezet kek;
     private KockaJatek game;
-    private KalandNezet story; // csak addig létezik, amíg látszik
+    private RutinNezet rutin; // csak addig létezik, amíg látszik
 
-    /** Váltás a kék nézet, a Kockakaland és az esti kaland között; ami nem látszik, nem is rajzol. */
+    /** Váltás a kék nézet, a Kockakaland és az esti rutin között; ami nem látszik, nem is rajzol. */
     private void showScreen(int s) {
         if (root == null) return;
         screen = s;
-        if (s == STORY && story == null) {
-            story = new KalandNezet(windowCtx, () -> showScreen(KEK));
-            root.addView(story.getView(), new FrameLayout.LayoutParams(-1, -1));
-        } else if (s != STORY) closeStory();
+        if (s == RUTIN && rutin == null) {
+            rutin = new RutinNezet(windowCtx, () -> showScreen(KEK),
+                    () -> startActivity(new Intent(this, RutinSzerkeszto.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)),
+                    this::scheduleRutin);
+            root.addView(rutin.getView(), new FrameLayout.LayoutParams(-1, -1));
+        } else if (s != RUTIN) closeRutin();
         kek.getView().setVisibility(s == KEK ? View.VISIBLE : View.GONE);
         game.getView().setVisibility(s == GAME ? View.VISIBLE : View.GONE);
         if (s == GAME) game.resume(); else game.pause();
         if (s == KEK) kek.refresh();
     }
 
-    private void closeStory() {
-        if (story == null) return;
-        story.destroy();
-        if (root != null) root.removeView(story.getView());
-        story = null;
+    private void closeRutin() {
+        if (rutin == null) return;
+        rutin.destroy();
+        if (root != null) root.removeView(rutin.getView());
+        rutin = null;
     }
 
     private void removeWindow() {
-        closeStory();
+        visible = false;
+        closeRutin();
         if (game != null) { game.destroy(); game = null; }
         if (kek != null) { kek.destroy(); kek = null; }
         if (root != null && wm != null) {

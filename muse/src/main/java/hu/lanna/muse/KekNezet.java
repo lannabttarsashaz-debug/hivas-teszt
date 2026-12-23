@@ -19,7 +19,7 @@ import android.widget.TextView;
 
 /**
  * A kék, csillagos nézet (az appban és a lebegő ablakban is ez van).
- * Alul: 🌙 alvás, ♪ tánc, 🎲 Kockakaland, 📖 esti kaland.
+ * Alul: 🌙 alvás, ♪ tánc, 🎲 Kockakaland, ⏳ esti rutin.
  * Fent: 🍎 almakosár (etetés), 🧰 eszköztár és gyűjtőtábla (gondoskodás).
  */
 public class KekNezet {
@@ -35,7 +35,7 @@ public class KekNezet {
     private boolean appleFlying;  // egyszerre egy alma repül
     private long eatingUntil;
 
-    public KekNezet(Context c, Runnable onDice, Runnable onStory) {
+    public KekNezet(Context c, Runnable onDice, Runnable onRutin) {
         ctx = c;
         dp = ctx.getResources().getDisplayMetrics().density;
         root = new FrameLayout(ctx);
@@ -58,7 +58,7 @@ public class KekNezet {
         moon = button("🌙", 28);
         dance = button("♪", 28);
         TextView dice = button("🎲", 28);
-        TextView story = button("📖", 28);
+        TextView rutin = button("⏳", 28);
         moon.setOnClickListener(v -> {
             stopTool(); // egy félbehagyott eszköz ne ébressze fel később
             boolean asleep = muse.toggleSleep();
@@ -74,8 +74,8 @@ public class KekNezet {
             dance.setText(on ? "♫" : "♪");
         });
         dice.setOnClickListener(v -> onDice.run());
-        story.setOnClickListener(v -> onStory.run());
-        for (TextView t : new TextView[]{moon, dance, dice, story}) {
+        rutin.setOnClickListener(v -> onRutin.run());
+        for (TextView t : new TextView[]{moon, dance, dice, rutin}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(68), px(68));
             lp.leftMargin = lp.rightMargin = px(9);
             bar.addView(t, lp);
