@@ -25,6 +25,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (startFloating()) return;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (android.os.Build.VERSION.SDK_INT >= 28) { // a csillagos ég a kamera melletti sávba is kerüljön
             WindowManager.LayoutParams a = getWindow().getAttributes();
@@ -75,6 +76,22 @@ public class MainActivity extends Activity {
         blp.bottomMargin = (int) (34 * dp);
         root.addView(bar, blp);
         setContentView(root);
+    }
+
+    /**
+     * Lebegő mód (alapból be): a kis sárkány a többi app fölé kerül, ez az ablak bezárul.
+     * Ha még nincs engedély, a beállítások jönnek. Igaz, ha ez az ablak bezárult.
+     */
+    private boolean startFloating() {
+        if (getIntent().getBooleanExtra("stage", false)) return false; // parancsikonról: sima nézet
+        if (!getSharedPreferences("muse", MODE_PRIVATE).getBoolean("lebeg", true)) return false;
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            startActivity(new Intent(this, SetupActivity.class));
+        } else {
+            startForegroundService(new Intent(this, OverlayService.class));
+        }
+        finish();
+        return true;
     }
 
     private TextView button(String s) {

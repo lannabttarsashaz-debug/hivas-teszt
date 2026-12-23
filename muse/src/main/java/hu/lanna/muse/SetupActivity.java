@@ -45,10 +45,18 @@ public class SetupActivity extends Activity {
         text("A kis sárkány beállításai ✨", 24, 0xFFF3D98B);
 
         head("A kis sárkány");
-        button("Kék háttér (tánc, alvás)", () -> startActivity(new Intent(this, MainActivity.class)));
+        button("Kék háttér (tánc, alvás)", () -> startActivity(new Intent(this, MainActivity.class).putExtra("stage", true)));
         button("Kockakaland 🎲", () -> startActivity(new Intent(this, KockaActivity.class)));
 
         head("Lebegés más appok fölött");
+        android.content.SharedPreferences prefs = getSharedPreferences("muse", MODE_PRIVATE);
+        boolean lebeg = prefs.getBoolean("lebeg", true);
+        text(lebeg ? "BE: megnyitáskor a kis sárkány mindig felül marad, a kezdőgomb sem tünteti el. Kilépni az értesítés „Muse pihen” gombjával lehet."
+                : "KI: sima appként nyílik meg.", 14, lebeg ? 0xFF8CE99A : 0xFFE6DDF7);
+        button(lebeg ? "Lebegő mód kikapcsolása" : "Lebegő mód bekapcsolása", () -> {
+            prefs.edit().putBoolean("lebeg", !lebeg).apply();
+            build();
+        });
         boolean overlay = Settings.canDrawOverlays(this);
         text(overlay ? "Engedély megvan ✓" : "Ehhez kell a „Megjelenítés más appok fölött” engedély.", 14, overlay ? 0xFF8CE99A : 0xFFFFB3B3);
         if (!overlay) button("Engedély megadása", () -> startActivity(new Intent(

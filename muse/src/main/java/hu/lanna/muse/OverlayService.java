@@ -23,8 +23,9 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 /**
- * Teljes képernyős Muse más appok (pl. a ChatGPT hangmódja) fölött, csillagos háttérrel.
- * Koppintás: aranyos mozdulat, dupla koppintás: alma, gomb: tánc. Elküldeni a holdgombbal vagy az értesítésből lehet.
+ * Lebegő mód: a kis sárkány mindig a többi app fölött marad (a kezdőgomb sem tünteti el),
+ * így a gyerek nem tudja véletlenül elnyomni. Kék nézet és Kockakaland váltható benne.
+ * Kilépni csak az értesítés „Muse pihen” gombjával lehet.
  */
 public class OverlayService extends Service {
 
@@ -41,7 +42,7 @@ public class OverlayService extends Service {
     private DisplayManager dm;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int displayId = -1;
-    private boolean shown, receiversOn, sleeping;
+    private boolean shown, receiversOn;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -76,8 +77,8 @@ public class OverlayService extends Service {
                 new Intent(this, OverlayService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.star_on)
-                .setContentTitle("Muse itt van ✨")
-                .setContentText("A 🌙 gombbal Muse elalszik, és csend lesz.")
+                .setContentTitle("A kis sárkány itt van ✨")
+                .setContentText("Kilépés: „Muse pihen”")
                 .addAction(new Notification.Action.Builder(null, "Muse pihen", stop).build())
                 .setOngoing(true)
                 .build();
@@ -147,41 +148,45 @@ public class OverlayService extends Service {
             return true;
         });
 
-        // táncgomb, ugyanúgy, mint az appban
-        final TextView dance = new TextView(ctx);
-        dance.setGravity(Gravity.CENTER);
-        dance.setTextSize(30);
-        dance.setTextColor(0xFFFFF4D6);
-        styleDance(dance, false, dp);
-        dance.setOnClickListener(v -> styleDance(dance, m.toggleDance(), dp));
-        int size = (int) (72 * dp);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        blp.bottomMargin = (int) (36 * dp);
-        blp.rightMargin = (int) (130 * dp);
-        root.addView(dance, blp);
-
-        // holdgomb: Muse elalszik, és elbújik – ezt egy kisgyerek is érti
-        final TextView moon = new TextView(ctx);
-        moon.setGravity(Gravity.CENTER);
-        moon.setTextSize(30);
-        moon.setText("🌙");
-        GradientDrawable mb = new GradientDrawable();
-        mb.setShape(GradientDrawable.OVAL);
-        mb.setColor(0x553D2A6B);
-        mb.setStroke((int) (2 * dp), 0x99D8B76A);
-        moon.setBackground(mb);
+        // gombsor: 🌙 alszik/ébred, ♪ tánc, 🎲 Kockakaland, 📖 esti kaland
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(ctx);
+        bar.setGravity(Gravity.CENTER);
+        final TextView moon = roundButton(ctx, "🌙", dp);
+        final TextView dance = roundButton(ctx, "♪", dp);
+        final TextView dice = roundButton(ctx, "🎲", dp);
+        final TextView story = roundButton(ctx, "📖", dp);
         moon.setOnClickListener(v -> {
-            if (sleeping) return;
-            sleeping = true;
-            m.goToSleep();
-            dance.setEnabled(false);
-            moon.setEnabled(false);
-            handler.postDelayed(this::stopSelf, 2200); // pár mp szundi, aztán csend
+            styleDance(moon, m.toggleSleep(), dp);
+            moon.setText("🌙");
+            styleDance(dance, false, dp);
+            dance.setText("♪");
         });
-        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        mlp.bottomMargin = (int) (36 * dp);
-        mlp.leftMargin = (int) (130 * dp);
-        root.addView(moon, mlp);
+        dance.setOnClickListener(v -> {
+            styleDance(dance, m.toggleDance(), dp);
+            styleDance(moon, false, dp);
+            moon.setText("🌙");
+        });
+        dice.setOnClickListener(v -> showGame(true));
+        story.setOnClickListener(v -> {
+            // az esti kaland nem lebeg: Muse elbújik, és megnyílik a mese
+            startActivity(new Intent(this, KalandActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            stopSelf();
+        });
+        int size = (int) (70 * dp);
+        for (TextView t : new TextView[]{moon, dance, dice, story}) {
+            android.widget.LinearLayout.LayoutParams bl = new android.widget.LinearLayout.LayoutParams(size, size);
+            bl.leftMargin = bl.rightMargin = (int) (10 * dp);
+            bar.addView(t, bl);
+        }
+        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        barLp.bottomMargin = (int) (40 * dp);
+        root.addView(bar, barLp);
+
+        // a Kockakaland ugyanebben a lebegő ablakban, a kék nézet fölött
+        game = new KockaJatek(ctx, () -> showGame(false));
+        game.getView().setVisibility(android.view.View.GONE);
+        root.addView(game.getView(), new FrameLayout.LayoutParams(-1, -1));
+        if (gameShown) showGame(true); // kijelzőváltás után ott folytatja
 
         lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -210,7 +215,30 @@ public class OverlayService extends Service {
         b.setText(on ? "♫" : "♪");
     }
 
+    private static TextView roundButton(Context ctx, String s, float dp) {
+        TextView t = new TextView(ctx);
+        t.setGravity(Gravity.CENTER);
+        t.setTextSize(28);
+        t.setTextColor(0xFFFFF4D6);
+        styleDance(t, false, dp);
+        t.setText(s);
+        t.setElevation(6 * dp);
+        return t;
+    }
+
+    private KockaJatek game;
+    private boolean gameShown;
+
+    /** Váltás a kék nézet és a Kockakaland között. */
+    private void showGame(boolean on) {
+        gameShown = on;
+        if (game == null) return;
+        game.getView().setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (on) game.resume(); else game.pause();
+    }
+
     private void removeWindow() {
+        if (game != null) { game.destroy(); game = null; }
         if (root != null && wm != null) {
             try { wm.removeView(root); } catch (Throwable ignored) { }
         }
