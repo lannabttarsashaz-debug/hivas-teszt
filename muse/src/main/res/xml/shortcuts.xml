@@ -6,7 +6,6 @@
         <intent android:action="android.intent.action.VIEW"
             android:targetPackage="hu.lanna.muse"
             android:targetClass="hu.lanna.muse.MainActivity">
-            <extra android:name="stage" android:value="true" />
             <extra android:name="dance" android:value="true" />
         </intent>
     </shortcut>
@@ -15,6 +14,6 @@
         android:shortcutShortLabel="@string/sc_setup">
         <intent android:action="android.intent.action.VIEW"
             android:targetPackage="hu.lanna.muse"
-            android:targetClass="hu.lanna.muse.SetupActivity" />
+            android:targetClass="hu.lanna.muse.Beallitasok" />
     </shortcut>
 </shortcuts>

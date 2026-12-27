@@ -7,22 +7,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
 
-
     <application
         android:label="A kis sárkány"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
-        android:appCategory="game"
-        android:isGame="true"
-        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:resizeableActivity="true"
-            android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|uiMode">
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -31,30 +26,12 @@
         </activity>
 
         <activity
-            android:name=".KockaActivity"
+            android:name=".Beallitasok"
             android:exported="false"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|uiMode"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
-
-        <activity
-            android:name=".RutinActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|uiMode"
-            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
-
-        <activity
-            android:name=".RutinSzerkeszto"
-            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="hu.lanna.muse.beallitasok"
             android:windowSoftInputMode="adjustResize|stateHidden"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|uiMode"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
-
-        <activity
-            android:name=".SetupActivity"
-            android:exported="true"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|uiMode" />
 
         <receiver
             android:name=".MuseWidget"
@@ -67,7 +44,7 @@
         </receiver>
 
         <service
-            android:name=".OverlayService"
+            android:name=".Lebeges"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
