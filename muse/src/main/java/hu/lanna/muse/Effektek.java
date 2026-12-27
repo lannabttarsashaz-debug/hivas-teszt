@@ -155,7 +155,7 @@ final class Effektek {
             float d = 60 + 380 * lagy(q);
             alak(c, csillag, 578 + cos(f) * d, 422 + sin(f) * d * 0.8f, 14 + (i % 3) * 7, q * 300, i % 2 == 0 ? ARANY : TURKIZ, a);
         }
-        felirat(c, "Hapci!", 800, 210 - 40 * q, 110, 0, 0xFFFFE9A8, a * Math.min(1, q * 6));
+        felirat(c, "Hapci!", 730, 190 - 40 * q, 100, 0, 0xFFFFE9A8, a * Math.min(1, q * 6));
     }
 
     private void kerdojelek(Canvas c, float p) {
