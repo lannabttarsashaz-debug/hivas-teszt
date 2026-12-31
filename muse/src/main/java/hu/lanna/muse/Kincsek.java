@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
@@ -30,13 +31,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A két kincsesláda tartalma. A ChatGPT a Drive két mappájába ment, egy Apps Script webcím adja át a képeket.
- * A letöltött képek net nélkül is megvannak; amit a Drive-ból törölnek, az innen is eltűnik.
+ * A két kincsesláda és a zenedoboz tartalma. A ChatGPT a Drive három mappájába ment, egy Apps Script webcím adja át a fájlokat.
+ * A letöltött képek és dalok net nélkül is megvannak; amit a Drive-ból törölnek, az innen is eltűnik.
  * Nincs „várt ajándék”: doboz csak akkor jön, ha a kép már itt van a telefonon.
  */
 final class Kincsek {
 
-    enum Lada { ANNA, SARKANY }
+    enum Lada { ANNA, SARKANY, ZENE }
 
     static final class Kincs {
         String id, nev;
@@ -102,7 +103,7 @@ final class Kincsek {
                 JSONObject o = a.getJSONObject(i);
                 Kincs k = new Kincs();
                 k.id = o.getString("id"); k.nev = o.optString("nev"); k.ido = o.optLong("ido");
-                k.lada = o.optBoolean("sarkanye") ? Lada.SARKANY : Lada.ANNA;
+                k.lada = o.has("lada") ? Lada.valueOf(o.getString("lada")) : o.optBoolean("sarkanye") ? Lada.SARKANY : Lada.ANNA; // a „sarkanye” a 30-as verzióé
                 k.uj = o.optBoolean("uj"); k.atlatszo = o.optBoolean("atl");
                 l.add(k);
             }
@@ -114,7 +115,7 @@ final class Kincsek {
         JSONArray a = new JSONArray();
         try {
             for (Kincs k : l) a.put(new JSONObject().put("id", k.id).put("nev", k.nev).put("ido", k.ido)
-                    .put("sarkanye", k.lada == Lada.SARKANY).put("uj", k.uj).put("atl", k.atlatszo));
+                    .put("lada", k.lada.name()).put("uj", k.uj).put("atl", k.atlatszo));
         } catch (Exception e) { return; }
         p(c).edit().putString("lista", a.toString()).apply();
     }
@@ -154,6 +155,9 @@ final class Kincsek {
         return new File(d, id.replaceAll("[^A-Za-z0-9_-]", "") + (kicsi ? "_k" : "") + ".webp");
     }
 
+    static File dal(Context c, Kincs k) { return new File(fajl(c, k.id, false).getPath().replace(".webp", ".mp3")); }
+
+    /** Dalnál a borítóképe; null, ha nincs neki. */
     static Bitmap kep(Context c, Kincs k, boolean kicsi) { return BitmapFactory.decodeFile(fajl(c, k.id, kicsi).getPath()); }
 
     // ------------------------------------------------------------ figyelés
@@ -195,7 +199,9 @@ final class Kincsek {
         String cim = cim(c);
         if (cim.isEmpty()) return;
         JSONObject v = json(cim + "?lista=1");
-        JSONArray a = v.getJSONArray("kepek");
+        JSONArray a = v.getJSONArray("kepek"), z = v.optJSONArray("zenek");
+        int zene = z == null ? 0 : z.length();
+        for (int i = 0; i < zene; i++) a.put(z.getJSONObject(i).put("lada", "zene"));
         boolean elso = !p(c).getBoolean("volt", false); // az első összekötéskor a régiek egyből a ládába kerülnek
         List<Kincs> drive = new ArrayList<>(), ujak = new ArrayList<>();
         int anna = 0;
@@ -203,7 +209,8 @@ final class Kincsek {
             JSONObject o = a.getJSONObject(i);
             Kincs k = new Kincs();
             k.id = o.getString("id"); k.nev = o.optString("nev"); k.ido = o.optLong("ido");
-            k.lada = "sarkany".equals(o.optString("lada")) ? Lada.SARKANY : Lada.ANNA;
+            String l = o.optString("lada");
+            k.lada = "zene".equals(l) ? Lada.ZENE : "sarkany".equals(l) ? Lada.SARKANY : Lada.ANNA;
             if (k.lada == Lada.ANNA) anna++;
             drive.add(k);
         }
@@ -214,9 +221,15 @@ final class Kincsek {
             Integer h = HIBAK.get(k.id);
             if (megvan || h != null && h >= PROBA_MAX) continue;
             try {
-                Bitmap b = kicsinyit(dekod(Base64.decode(json(cim + "?kep=" + URLEncoder.encode(k.id, "UTF-8")).getString("adat"), Base64.DEFAULT)), NAGY);
-                k.atlatszo = atlatszo(b);
+                byte[] adat = Base64.decode(json(cim + "?kep=" + URLEncoder.encode(k.id, "UTF-8")).getString("adat"), Base64.DEFAULT);
                 k.uj = true;
+                if (k.lada == Lada.ZENE) {
+                    dalMent(c, k, adat);
+                    hozzaad(c, k);
+                    continue;
+                }
+                Bitmap b = kicsinyit(dekod(adat), NAGY);
+                k.atlatszo = atlatszo(b);
                 ir(fajl(c, k.id, false), b);
                 ir(fajl(c, k.id, true), kicsinyit(b, KICSI));
                 hozzaad(c, k);
@@ -229,9 +242,9 @@ final class Kincsek {
             List<Kincs> d = ujak.subList(Math.max(0, ujak.size() - DOBOZ_MAX), ujak.size());
             UI.post(() -> { for (Kincs k : d) DOBOZOK.add(k.id); });
         }
-        allapot = "Összekötve ✓ Anna ládája: " + anna + " kép, a Kissárkányé: " + (a.length() - anna) + " kép."
-                + (v.optInt("verzio") < 2 ? "\nA Kissárkány mappájához frissíteni kell a scriptet." : "")
-                + (HIBAK.isEmpty() ? "" : "\n" + HIBAK.size() + " képet nem sikerült letölteni.");
+        allapot = "Összekötve ✓ Anna ládája: " + anna + " kép, a Kissárkányé: " + (a.length() - anna - zene) + " kép, zenedoboz: " + zene + " dal."
+                + (v.optInt("verzio") < 3 ? "\nA zenedobozhoz frissíteni kell a scriptet." : "")
+                + (HIBAK.isEmpty() ? "" : "\n" + HIBAK.size() + " fájlt nem sikerült letölteni.");
     }
 
     private static synchronized void hozzaad(Context c, Kincs k) {
@@ -246,7 +259,7 @@ final class Kincsek {
         for (Kincs k : mind(c)) {
             Kincs d = null;
             for (Kincs x : drive) if (x.id.equals(k.id)) d = x;
-            if (d == null) { fajl(c, k.id, false).delete(); fajl(c, k.id, true).delete(); continue; }
+            if (d == null) { fajl(c, k.id, false).delete(); fajl(c, k.id, true).delete(); dal(c, k).delete(); continue; }
             k.nev = d.nev;
             k.lada = d.lada;
             marad.add(k);
@@ -273,7 +286,20 @@ final class Kincsek {
         } finally { h.disconnect(); }
     }
 
-    // ------------------------------------------------------------ képek
+    // ------------------------------------------------------------ képek, dalok
+
+    /** Elteszi a dalt, és kiveszi belőle a borítóképet, amit a Suno az MP3-ba tesz. */
+    private static void dalMent(Context c, Kincs k, byte[] adat) throws Exception {
+        File f = dal(c, k);
+        try (FileOutputStream o = new FileOutputStream(f)) { o.write(adat); }
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try {
+            r.setDataSource(f.getPath());
+            byte[] b = r.getEmbeddedPicture();
+            if (b != null) ir(fajl(c, k.id, true), kicsinyit(dekod(b), KICSI));
+        } catch (RuntimeException e) { // borító nélkül is lejátszható: hangjegyes lapot kap
+        } finally { r.release(); }
+    }
 
     private static Bitmap dekod(byte[] b) {
         BitmapFactory.Options o = new BitmapFactory.Options();

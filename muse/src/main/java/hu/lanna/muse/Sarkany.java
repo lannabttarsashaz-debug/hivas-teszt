@@ -53,6 +53,8 @@ public class Sarkany extends View {
     private long pozOta = kezdet - 1000, pozVege;
     private long erintve = kezdet, utolsoKoppintas, kovMagatol = kezdet + 20_000, kovPislogas = kezdet + 1500, pislogVege, kovSzarny = kezdet + 4000, szarnyOta = -1;
 
+    private boolean zeneSzol; // amíg szól egy dal, minden közbejövő mozdulat után visszatér a tánchoz
+
     private Bitmap kezben;
     private boolean kezbenKeret;
     private long kezbenVege;
@@ -122,6 +124,17 @@ public class Sarkany extends View {
         }
         valt(Allapot.TANCOL);
         poz(Poz.ALAP, 0);
+    }
+
+    /** Elindult vagy véget ért egy dal: táncol, amíg szól. */
+    void zene(boolean szol) {
+        zeneSzol = szol;
+        if (szol) {
+            valt(Allapot.TANCOL);
+            tancVege = 0;
+            poz(Poz.ALAP, 0);
+        } else if (allapot == Allapot.TANCOL && tancVege == 0) tancVege = SystemClock.uptimeMillis() + TANC_VEGE;
+        valtozott.run();
     }
 
     /** Megeszik egy almát. */
@@ -225,6 +238,7 @@ public class Sarkany extends View {
         if (kezben != null && now >= kezbenVege) letesz();
         if (now >= kovPislogas) { pislogVege = now + 140; kovPislogas = now + (rnd.nextInt(5) == 0 ? 320 : 2500 + rnd.nextInt(3500)); }
         if (allapot != Allapot.EBREN || mozdulat != null || most != Poz.ALAP) return;
+        if (zeneSzol) { valt(Allapot.TANCOL); return; }
         if (now - erintve > SZUNDI_UTAN) { // hosszú csend után rövid szundi
             valt(Allapot.SZUNDI);
             poz(Poz.ALVO, 0);

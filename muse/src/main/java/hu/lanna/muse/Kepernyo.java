@@ -3,6 +3,7 @@ package hu.lanna.muse;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,7 +14,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 /**
- * Az app egyetlen képernyője: a sárkány, az öt gomb, és fölöttük legfeljebb EGY réteg (láda, nagy kép vagy ajándékdoboz).
+ * Az app egyetlen képernyője: a sárkány, a hat gomb, és fölöttük legfeljebb EGY réteg (láda, zenedoboz, nagy kép vagy ajándékdoboz).
  * Új réteg nyitása mindig leveszi az előzőt, és minden réteg magától is bezárul, ha egy percig nem nyúlnak hozzá,
  * így semmi nem ragadhat a képernyőn.
  */
@@ -25,7 +26,8 @@ public class Kepernyo extends FrameLayout {
     private final float dp;
     private final Sarkany sarkany;
     private final ImageView hold, zene, alma, repuloAlma;
-    private final FrameLayout ladaA, ladaS;
+    private final FrameLayout ladaA, ladaS, zenedoboz;
+    private MediaPlayer dal; // az éppen szóló dal, vagy null
     private View reteg;
     private Runnable lejarat; // mi történjen, ha a réteghez egy percig nem nyúlnak
     private boolean el;
@@ -37,14 +39,15 @@ public class Kepernyo extends FrameLayout {
         addView(sarkany, new LayoutParams(-1, -1));
         alma = gomb(R.drawable.ik_alma, "Alma", v -> etet());
         hold = gomb(R.drawable.ik_hold, "Alvás", v -> { sarkany.alvasValt(); if (!sarkany.alszik()) kovetkezo(); });
-        zene = gomb(R.drawable.ik_zene, "Tánc", v -> sarkany.tancValt());
+        zene = gomb(R.drawable.ik_zene, "Tánc", v -> { if (dal != null) dalVege(); else sarkany.tancValt(); });
         ladaA = lada(R.drawable.ik_lada_anna, "Anna ajándékai", Kincsek.Lada.ANNA);
         ladaS = lada(R.drawable.ik_lada_sarkany, "Kissárkány ajándékai", Kincsek.Lada.SARKANY);
+        zenedoboz = lada(R.drawable.ik_zenedoboz, "Zenedoboz", Kincsek.Lada.ZENE);
         repuloAlma = new ImageView(c);
         repuloAlma.setImageResource(R.drawable.ik_alma);
         repuloAlma.setVisibility(GONE);
         addView(repuloAlma, new LayoutParams(px(58), px(58)));
-        for (View v : new View[]{alma, hold, zene, ladaA, ladaS}) addView(v);
+        for (View v : new View[]{alma, hold, zene, ladaA, ladaS, zenedoboz}) addView(v);
         if (alszik) sarkany.altat();
         gombok();
         potyok();
@@ -54,7 +57,7 @@ public class Kepernyo extends FrameLayout {
 
     void indul() { el = true; if (!sarkany.alszik()) Kincsek.figyel(getContext(), this::frissult); }
 
-    void megall() { el = false; Kincsek.nemFigyel(); }
+    void megall() { el = false; Kincsek.nemFigyel(); dalVege(); }
 
     void megszun() { megall(); h.removeCallbacksAndMessages(null); repuloAlma.animate().cancel(); }
 
@@ -105,9 +108,10 @@ public class Kepernyo extends FrameLayout {
 
     /** A hold és a zene gomb mindig a sárkány valódi állapotát mutatja. */
     private void gombok() {
-        if (zene == null) return; // még épül a képernyő
+        if (zenedoboz == null) return; // még épül a képernyő
+        if (sarkany.alszik()) dalVege();
         hold.setBackground(kor(sarkany.alszik(), px(2)));
-        zene.setBackground(kor(sarkany.allapot() == Sarkany.Allapot.TANCOL, px(2)));
+        zene.setBackground(kor(dal != null || sarkany.allapot() == Sarkany.Allapot.TANCOL, px(2)));
         setKeepScreenOn(!sarkany.alszik()); // ha alszik, a telefon is elaludhat, és új ajándék sem ébreszti fel
         if (!el) return;
         if (sarkany.alszik()) Kincsek.nemFigyel(); else Kincsek.figyel(getContext(), this::frissult);
@@ -116,6 +120,7 @@ public class Kepernyo extends FrameLayout {
     private void potyok() {
         ladaA.getChildAt(1).setVisibility(Kincsek.vanUj(getContext(), Kincsek.Lada.ANNA) ? VISIBLE : GONE);
         ladaS.getChildAt(1).setVisibility(Kincsek.vanUj(getContext(), Kincsek.Lada.SARKANY) ? VISIBLE : GONE);
+        zenedoboz.getChildAt(1).setVisibility(Kincsek.vanUj(getContext(), Kincsek.Lada.ZENE) ? VISIBLE : GONE);
     }
 
     private void tedd(View v, int meret, int gravity, int x, int y) {
@@ -134,9 +139,9 @@ public class Kepernyo extends FrameLayout {
     private void elrendez(int w, int m) {
         int also = 34;
         if (w <= m) {
-            int szel = (int) (w / dp), g = Math.min(72, (szel - 48) / 4), koz = Math.min(16, (szel - 4 * g) / 5), bal = (szel - 4 * g - 3 * koz) / 2;
-            View[] s = {hold, zene, ladaA, ladaS};
-            for (int i = 0; i < 4; i++) tedd(s[i], g, Gravity.BOTTOM | Gravity.START, bal + i * (g + koz), also);
+            int szel = (int) (w / dp), g = Math.min(72, (szel - 48) / 5), koz = Math.min(16, (szel - 5 * g) / 6), bal = (szel - 5 * g - 4 * koz) / 2;
+            View[] s = {hold, zene, ladaA, ladaS, zenedoboz};
+            for (int i = 0; i < s.length; i++) tedd(s[i], g, Gravity.BOTTOM | Gravity.START, bal + i * (g + koz), also);
             tedd(alma, 64, Gravity.TOP | Gravity.START, 16, 42);
             sarkany.hely(px(60), px(also + g + 14));
         } else {
@@ -145,7 +150,8 @@ public class Kepernyo extends FrameLayout {
             tedd(hold, g, Gravity.CENTER_VERTICAL | Gravity.START, 24, 0);
             tedd(zene, g, Gravity.BOTTOM | Gravity.START, 24, 24);
             tedd(ladaA, g, Gravity.TOP | Gravity.END, 24, 30);
-            tedd(ladaS, g, Gravity.BOTTOM | Gravity.END, 24, 24);
+            tedd(ladaS, g, Gravity.CENTER_VERTICAL | Gravity.END, 24, 0);
+            tedd(zenedoboz, g, Gravity.BOTTOM | Gravity.END, 24, 24);
             sarkany.hely(px(20), px(16));
         }
         if (reteg instanceof LadaNezet) csukd(); // más méretben újra kell nyitni
@@ -196,6 +202,7 @@ public class Kepernyo extends FrameLayout {
     }
 
     private void valaszt(Kincsek.Kincs k) {
+        if (k.lada == Kincsek.Lada.ZENE) { csukd(); jatszd(k); return; }
         Bitmap b = Kincsek.kep(getContext(), k, false);
         if (b == null) return;
         if (k.lada == Kincsek.Lada.SARKANY) { // a sajátját a kezébe veszi
@@ -204,6 +211,44 @@ public class Kepernyo extends FrameLayout {
             sarkany.kezbe(b, !k.atlatszo);
         } else nyisd(new NagyKep(getContext(), b, k.atlatszo, null, () -> nyisdLada(k.lada)), this::csukd);
     }
+
+    // ------------------------------------------------------------ zenedoboz
+
+    /** Elindítja a dalt, a sárkány pedig táncol rá, amíg szól. */
+    private void jatszd(Kincsek.Kincs k) {
+        dalVege();
+        if (sarkany.alszik()) sarkany.alvasValt();
+        MediaPlayer m = new MediaPlayer();
+        try {
+            m.setDataSource(Kincsek.dal(getContext(), k).getPath());
+            m.prepare();
+        } catch (Exception e) { m.release(); return; }
+        m.setOnCompletionListener(x -> dalVege());
+        m.setOnErrorListener((x, a, b) -> { dalVege(); return true; });
+        m.start();
+        dal = m;
+        sarkany.zene(true);
+        h.postDelayed(hivasFigyelo, 1000);
+    }
+
+    /** Vége a dalnak, vagy leállították: a tánc is abbamarad. */
+    private void dalVege() {
+        if (dal == null) return;
+        MediaPlayer m = dal;
+        dal = null;
+        h.removeCallbacks(hivasFigyelo);
+        m.release();
+        sarkany.zene(false);
+    }
+
+    /** Ha csörög a telefon vagy hívás van, elhallgat. A ChatGPT beszélgetése nem ilyen, az mehet mellette. */
+    private final Runnable hivasFigyelo = new Runnable() {
+        @Override public void run() {
+            int mod = getContext().getSystemService(AudioManager.class).getMode();
+            if (mod == AudioManager.MODE_RINGTONE || mod == AudioManager.MODE_IN_CALL) dalVege();
+            else h.postDelayed(this, 1000);
+        }
+    };
 
     // ------------------------------------------------------------ új ajándék érkezik
 

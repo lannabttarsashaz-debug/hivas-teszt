@@ -1,6 +1,7 @@
 package hu.lanna.muse;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
@@ -15,7 +16,7 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** Egy nyitott kincsesláda: nagy képek, a legújabb elöl. */
+/** Egy nyitott kincsesláda vagy a zenedoboz: nagy képek, a legújabb elöl. */
 public class LadaNezet extends LinearLayout {
 
     interface Valaszt { void kincs(Kincsek.Kincs k); }
@@ -25,15 +26,15 @@ public class LadaNezet extends LinearLayout {
     LadaNezet(Context c, Kincsek.Lada lada, int szelesseg, Valaszt valaszt, Runnable becsuk) {
         super(c);
         dp = c.getResources().getDisplayMetrics().density;
-        boolean anna = lada == Kincsek.Lada.ANNA;
+        boolean zene = lada == Kincsek.Lada.ZENE;
+        int ikon = new int[]{R.drawable.ik_lada_anna, R.drawable.ik_lada_sarkany, R.drawable.ik_zenedoboz}[lada.ordinal()];
         setOrientation(VERTICAL);
         setClickable(true); // ami mögötte van, az ne kapjon koppintást
-        setBackgroundColor(anna ? 0xF53A1745 : 0xF50F3B44);
+        setBackgroundColor(new int[]{0xF53A1745, 0xF50F3B44, 0xF52A1C66}[lada.ordinal()]);
 
         FrameLayout fej = new FrameLayout(c);
         ImageView ik = new ImageView(c);
-        ik.setImageResource(anna ? R.drawable.ik_lada_anna : R.drawable.ik_lada_sarkany);
-        ik.setContentDescription(anna ? "Anna ajándékai" : "Kissárkány ajándékai");
+        ik.setImageResource(ikon);
         fej.addView(ik, new FrameLayout.LayoutParams(px(84), px(84), Gravity.CENTER));
         TextView x = new TextView(c);
         x.setText("✕");
@@ -51,7 +52,7 @@ public class LadaNezet extends LinearLayout {
         addView(fej, fl);
 
         List<Kincsek.Kincs> l = Kincsek.lada(c, lada);
-        if (l.isEmpty()) { ures(); return; }
+        if (l.isEmpty()) { if (zene) ures(ikon); else ures(R.drawable.aj_doboz, R.drawable.aj_fedel); return; }
         int res = px(12), oszlop = Math.max(2, szelesseg / px(210)), meret = (szelesseg - res * (oszlop + 1)) / oszlop;
         GridView g = new GridView(c);
         g.setNumColumns(oszlop);
@@ -69,8 +70,9 @@ public class LadaNezet extends LinearLayout {
                 FrameLayout f = regi != null ? (FrameLayout) regi : kartya(meret);
                 Kincsek.Kincs k = l.get(i);
                 ImageView im = (ImageView) f.getChildAt(0);
-                im.setImageBitmap(Kincsek.kep(getContext(), k, true));
-                im.setScaleType(k.atlatszo ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+                Bitmap b = Kincsek.kep(getContext(), k, true);
+                if (b == null) im.setImageResource(R.drawable.ik_zene); else im.setImageBitmap(b);
+                im.setScaleType(k.atlatszo || b == null ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
                 f.getChildAt(1).setVisibility(k.uj ? VISIBLE : GONE);
                 f.setContentDescription(k.nev);
                 return f;
@@ -108,10 +110,10 @@ public class LadaNezet extends LinearLayout {
         return f;
     }
 
-    /** Üres láda: halvány doboz, alatta a szülőnek egy sor, miért üres. */
-    private void ures() {
+    /** Üres láda: halvány rajz, alatta a szülőnek egy sor, miért üres. */
+    private void ures(int... kepek) {
         FrameLayout d = new FrameLayout(getContext());
-        for (int r : new int[]{R.drawable.aj_doboz, R.drawable.aj_fedel}) {
+        for (int r : kepek) {
             ImageView i = new ImageView(getContext());
             i.setImageResource(r);
             d.addView(i, new FrameLayout.LayoutParams(-1, -1));
