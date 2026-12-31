@@ -68,10 +68,10 @@ public class Lebeges extends Service {
             if (Build.VERSION.SDK_INT >= 34) startForeground(1, ertesites(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(1, ertesites());
         } catch (RuntimeException e) { stopSelf(); return START_NOT_STICKY; }
-        if (ERTESIT.equals(mit)) return START_NOT_STICKY;
+        if (ERTESIT.equals(mit)) return START_STICKY;
         if (kepernyo == null) kitesz(valaszt());
         if (TANC.equals(mit) && kepernyo != null) kepernyo.tancolj();
-        return START_NOT_STICKY;
+        return START_STICKY; // ha a rendszer kilövi, magától visszajön (Kilépés után nem)
     }
 
     private PendingIntent szandek(int kod, String mit) {
