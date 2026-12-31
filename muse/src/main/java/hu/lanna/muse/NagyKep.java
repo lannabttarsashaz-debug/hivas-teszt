@@ -15,7 +15,7 @@ import android.view.View;
 
 import static hu.lanna.muse.Mat.*;
 
-/** Egy ajándék az egész képernyőn: becsomagolt dobozként jön (vagy rögtön kibontva), bökésre kinyílik, a végén a ládájába repül. */
+/** Egy ajándék az egész képernyőn: becsomagolt dobozként (dal esetén zenedobozként) jön (vagy rögtön kibontva), bökésre kinyílik, a végén a ládájába repül. */
 public class NagyKep extends View {
 
     static final long REPUL_MS = 480; // ennyi idő alatt repül a ládába
@@ -34,7 +34,7 @@ public class NagyKep extends View {
     private float celX, celY;
 
     /** kinyilt == null: nincs doboz, rögtön a kép látszik. becsuk: a felhasználó be akarja csukni. */
-    NagyKep(Context c, Bitmap kep, boolean atlatszo, Runnable kinyilt, Runnable becsuk) {
+    NagyKep(Context c, Bitmap kep, boolean atlatszo, boolean zene, Runnable kinyilt, Runnable becsuk) {
         super(c);
         this.kep = kep;
         this.atlatszo = atlatszo;
@@ -43,8 +43,8 @@ public class NagyKep extends View {
         dp = c.getResources().getDisplayMetrics().density;
         arnyalo = new BitmapShader(kep, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
         kp.setShader(arnyalo);
-        doboz = kinyilt == null ? null : BitmapFactory.decodeResource(getResources(), R.drawable.aj_doboz);
-        fedel = kinyilt == null ? null : BitmapFactory.decodeResource(getResources(), R.drawable.aj_fedel);
+        doboz = kinyilt == null ? null : BitmapFactory.decodeResource(getResources(), zene ? R.drawable.zenedoboz : R.drawable.aj_doboz);
+        fedel = kinyilt == null || zene ? null : BitmapFactory.decodeResource(getResources(), R.drawable.aj_fedel);
         if (kinyilt == null) nyitva = kezdet - CSODAL_MS / 2;
     }
 
@@ -92,7 +92,7 @@ public class NagyKep extends View {
             c.translate((celX - cx) * el, (celY - cy) * el);
             c.scale(1 - 0.9f * el, 1 - 0.9f * el, cx, cy);
         }
-        if (doboz != null && o < 0.7f) doboz(c, cx, cy, Math.min(w, h) * 0.62f * (0.6f + 0.4f * hatar(t * 3)), t, o);
+        if (doboz != null && o < 0.7f) doboz(c, cx, cy, Math.min(w, h) * (fedel == null ? 0.8f : 0.62f) * (0.6f + 0.4f * hatar(t * 3)), t, o);
         if (nyitva > 0) kep(c, cx, cy, old, t, o);
         c.restore();
 
@@ -113,9 +113,11 @@ public class NagyKep extends View {
         if (nyitva == 0) c.rotate(sin(t * 11) * 4, cx, cy + s / 2);
         r.set(cx - s / 2, cy - s / 2 - ugr, cx + s / 2, cy + s / 2 - ugr);
         c.drawBitmap(doboz, null, r, p);
-        r.offset(0, -s * 1.3f * o);
-        c.rotate(-70 * o, cx, cy);
-        c.drawBitmap(fedel, null, r, p);
+        if (fedel != null) {
+            r.offset(0, -s * 1.3f * o);
+            c.rotate(-70 * o, cx, cy);
+            c.drawBitmap(fedel, null, r, p);
+        }
         c.restore();
         p.setAlpha(255);
     }

@@ -2,6 +2,7 @@ package hu.lanna.muse;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -20,14 +21,14 @@ import android.widget.ImageView;
  */
 public class Kepernyo extends FrameLayout {
 
-    private static final long BEZAR_MS = 60_000, KOVETKEZO_MS = 900;
+    private static final long BEZAR_MS = 60_000, KOVETKEZO_MS = 900, BORITO_MS = 4000;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final float dp;
     private final Sarkany sarkany;
     private final ImageView hold, zene, alma, repuloAlma;
     private final FrameLayout ladaA, ladaS, zenedoboz;
-    private MediaPlayer dal; // az éppen szóló dal, vagy null
+    private Runnable dal; // ha szól egy dal, ezzel lehet leállítani; különben null
     private View reteg;
     private Runnable lejarat; // mi történjen, ha a réteghez egy percig nem nyúlnak
     private boolean el;
@@ -42,7 +43,7 @@ public class Kepernyo extends FrameLayout {
         zene = gomb(R.drawable.ik_zene, "Tánc", v -> { if (dal != null) dalVege(); else sarkany.tancValt(); });
         ladaA = lada(R.drawable.ik_lada_anna, "Anna ajándékai", Kincsek.Lada.ANNA);
         ladaS = lada(R.drawable.ik_lada_sarkany, "Kissárkány ajándékai", Kincsek.Lada.SARKANY);
-        zenedoboz = lada(R.drawable.ik_zenedoboz, "Zenedoboz", Kincsek.Lada.ZENE);
+        zenedoboz = lada(R.drawable.zenedoboz, "Zenedoboz", Kincsek.Lada.ZENE);
         repuloAlma = new ImageView(c);
         repuloAlma.setImageResource(R.drawable.ik_alma);
         repuloAlma.setVisibility(GONE);
@@ -95,7 +96,9 @@ public class Kepernyo extends FrameLayout {
 
     private FrameLayout lada(int kep, String nev, Kincsek.Lada melyik) {
         FrameLayout f = new FrameLayout(getContext());
-        f.addView(gomb(kep, nev, v -> nyisdLada(melyik)), new LayoutParams(-1, -1));
+        ImageView g = gomb(kep, nev, v -> nyisdLada(melyik));
+        if (melyik == Kincsek.Lada.ZENE) g.setPadding(px(6), px(6), px(6), px(6)); // részletes rajz: nagyobb kell belőle
+        f.addView(g, new LayoutParams(-1, -1));
         View potty = new View(getContext());
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
@@ -209,7 +212,7 @@ public class Kepernyo extends FrameLayout {
             if (sarkany.alszik()) sarkany.alvasValt();
             csukd();
             sarkany.kezbe(b, !k.atlatszo);
-        } else nyisd(new NagyKep(getContext(), b, k.atlatszo, null, () -> nyisdLada(k.lada)), this::csukd);
+        } else nyisd(new NagyKep(getContext(), b, k.atlatszo, false, null, () -> nyisdLada(k.lada)), this::csukd);
     }
 
     // ------------------------------------------------------------ zenedoboz
@@ -218,6 +221,23 @@ public class Kepernyo extends FrameLayout {
     private void jatszd(Kincsek.Kincs k) {
         dalVege();
         if (sarkany.alszik()) sarkany.alvasValt();
+        if (k.suno.isEmpty()) mp3(k); else suno(k);
+        if (dal == null) return;
+        sarkany.zene(true);
+        h.postDelayed(hivasFigyelo, 1000);
+    }
+
+    /** A Suno lejátszója a sárkány mögött van: szól, de nem takar semmit. */
+    private void suno(Kincsek.Kincs k) {
+        SunoLejatszo[] s = new SunoLejatszo[1];
+        try {
+            s[0] = new SunoLejatszo(getContext(), k.suno, this::dalVege);
+        } catch (RuntimeException e) { return; } // nincs böngészőmotor a telefonon
+        addView(s[0], 0, new LayoutParams(-1, -1));
+        dal = () -> { removeView(s[0]); s[0].leall(); };
+    }
+
+    private void mp3(Kincsek.Kincs k) {
         MediaPlayer m = new MediaPlayer();
         try {
             m.setDataSource(Kincsek.dal(getContext(), k).getPath());
@@ -226,18 +246,16 @@ public class Kepernyo extends FrameLayout {
         m.setOnCompletionListener(x -> dalVege());
         m.setOnErrorListener((x, a, b) -> { dalVege(); return true; });
         m.start();
-        dal = m;
-        sarkany.zene(true);
-        h.postDelayed(hivasFigyelo, 1000);
+        dal = m::release;
     }
 
     /** Vége a dalnak, vagy leállították: a tánc is abbamarad. */
     private void dalVege() {
         if (dal == null) return;
-        MediaPlayer m = dal;
+        Runnable leallit = dal;
         dal = null;
         h.removeCallbacks(hivasFigyelo);
-        m.release();
+        leallit.run();
         sarkany.zene(false);
     }
 
@@ -261,24 +279,28 @@ public class Kepernyo extends FrameLayout {
     private void doboz() {
         if (!el || reteg != null || sarkany.alszik()) return; // csukd() és az ébresztés újra ránéz
         Kincsek.Kincs k = Kincsek.kovetkezoDoboz(getContext());
-        Bitmap b = k == null ? null : Kincsek.kep(getContext(), k, false);
+        if (k == null) return;
+        boolean zene = k.lada == Kincsek.Lada.ZENE;
+        Bitmap van = Kincsek.kep(getContext(), k, false), b = van == null && zene ? BitmapFactory.decodeResource(getResources(), R.drawable.ik_zene) : van;
         if (b == null) return;
         boolean[] kibontva = {false};
         NagyKep[] n = new NagyKep[1];
         Runnable ladaba = () -> { // a ládájába repül, aztán a réteg mindenképp lekerül
-            FrameLayout cel = k.lada == Kincsek.Lada.ANNA ? ladaA : ladaS;
+            FrameLayout cel = zene ? zenedoboz : k.lada == Kincsek.Lada.ANNA ? ladaA : ladaS;
             n[0].repul(cel.getX() + cel.getWidth() / 2f, cel.getY() + cel.getHeight() / 2f);
             h.postDelayed(() -> {
                 if (reteg != n[0]) return;
                 csukd();
-                if (!kibontva[0]) return;
+                if (!kibontva[0] || zene) return;
                 if (k.lada == Kincsek.Lada.SARKANY) sarkany.kezbe(b, !k.atlatszo); else sarkany.csinald(Mozdulat.KONFETTI);
             }, NagyKep.REPUL_MS);
         };
-        n[0] = new NagyKep(getContext(), b, k.atlatszo, () -> {
+        n[0] = new NagyKep(getContext(), b, k.atlatszo || van == null, zene, () -> {
             kibontva[0] = true;
             Kincsek.latta(getContext(), k.lada, k.id);
-            hang(R.raw.h_szint);
+            if (!zene) { hang(R.raw.h_szint); return; }
+            jatszd(k); // rögtön szól, a borító pedig kis idő múlva magától a zenedobozba repül, hogy lássák a táncot
+            h.postDelayed(ladaba, BORITO_MS);
         }, ladaba);
         nyisd(n[0], ladaba);
         hang(R.raw.h_hoppa);

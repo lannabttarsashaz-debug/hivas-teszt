@@ -44,6 +44,7 @@ final class Kincsek {
         long ido;
         Lada lada;
         boolean uj;       // még nem látták a ládában: pötty jelzi
+        String suno = ""; // dalnál: ha nem MP3, hanem Suno-link, akkor a dal azonosítója
         boolean atlatszo; // tárgy átlátszó háttérrel (különben teljes kép, keretet kap)
     }
 
@@ -104,7 +105,7 @@ final class Kincsek {
                 Kincs k = new Kincs();
                 k.id = o.getString("id"); k.nev = o.optString("nev"); k.ido = o.optLong("ido");
                 k.lada = o.has("lada") ? Lada.valueOf(o.getString("lada")) : o.optBoolean("sarkanye") ? Lada.SARKANY : Lada.ANNA; // a „sarkanye” a 30-as verzióé
-                k.uj = o.optBoolean("uj"); k.atlatszo = o.optBoolean("atl");
+                k.uj = o.optBoolean("uj"); k.atlatszo = o.optBoolean("atl"); k.suno = o.optString("suno");
                 l.add(k);
             }
         } catch (Exception e) { l.clear(); }
@@ -115,7 +116,7 @@ final class Kincsek {
         JSONArray a = new JSONArray();
         try {
             for (Kincs k : l) a.put(new JSONObject().put("id", k.id).put("nev", k.nev).put("ido", k.ido)
-                    .put("lada", k.lada.name()).put("uj", k.uj).put("atl", k.atlatszo));
+                    .put("lada", k.lada.name()).put("uj", k.uj).put("atl", k.atlatszo).put("suno", k.suno));
         } catch (Exception e) { return; }
         p(c).edit().putString("lista", a.toString()).apply();
     }
@@ -158,7 +159,10 @@ final class Kincsek {
     static File dal(Context c, Kincs k) { return new File(fajl(c, k.id, false).getPath().replace(".webp", ".mp3")); }
 
     /** Dalnál a borítóképe; null, ha nincs neki. */
-    static Bitmap kep(Context c, Kincs k, boolean kicsi) { return BitmapFactory.decodeFile(fajl(c, k.id, kicsi).getPath()); }
+    static Bitmap kep(Context c, Kincs k, boolean kicsi) {
+        Bitmap b = BitmapFactory.decodeFile(fajl(c, k.id, kicsi).getPath());
+        return b == null && !kicsi && k.lada == Lada.ZENE ? kep(c, k, true) : b; // a 31-es verzió dalainak csak kicsi borítója van
+    }
 
     // ------------------------------------------------------------ figyelés
 
@@ -217,8 +221,15 @@ final class Kincsek {
         egyeztet(c, drive);
         for (Kincs k : drive) {
             boolean megvan = false;
-            for (Kincs r : mind(c)) megvan |= r.id.equals(k.id);
             Integer h = HIBAK.get(k.id);
+            for (Kincs r : mind(c)) {
+                if (!r.id.equals(k.id)) continue;
+                megvan = true;
+                if (!r.suno.isEmpty() && !fajl(c, r.id, true).exists() && (h == null || h < PROBA_MAX)) { // a friss dal borítója később is elkészülhet
+                    sunoBorito(c, r);
+                    HIBAK.put(k.id, h == null ? 1 : h + 1);
+                }
+            }
             if (megvan || h != null && h >= PROBA_MAX) continue;
             try {
                 byte[] adat = Base64.decode(json(cim + "?kep=" + URLEncoder.encode(k.id, "UTF-8")).getString("adat"), Base64.DEFAULT);
@@ -226,6 +237,7 @@ final class Kincsek {
                 if (k.lada == Lada.ZENE) {
                     dalMent(c, k, adat);
                     hozzaad(c, k);
+                    ujak.add(k);
                     continue;
                 }
                 Bitmap b = kicsinyit(dekod(adat), NAGY);
@@ -243,7 +255,7 @@ final class Kincsek {
             UI.post(() -> { for (Kincs k : d) DOBOZOK.add(k.id); });
         }
         allapot = "Összekötve ✓ Anna ládája: " + anna + " kép, a Kissárkányé: " + (a.length() - anna - zene) + " kép, zenedoboz: " + zene + " dal."
-                + (v.optInt("verzio") < 3 ? "\nA zenedobozhoz frissíteni kell a scriptet." : "")
+                + (v.optInt("verzio") < 4 ? "\nA Suno-linkekhez frissíteni kell a scriptet." : "")
                 + (HIBAK.isEmpty() ? "" : "\n" + HIBAK.size() + " fájlt nem sikerült letölteni.");
     }
 
@@ -268,6 +280,14 @@ final class Kincsek {
     }
 
     private static JSONObject json(String u) throws Exception {
+        String s = new String(letoltes(u), "UTF-8").trim();
+        if (!s.startsWith("{")) throw new IllegalStateException("a webcím nem az ajándékos script, vagy a hozzáférés nem „Bárki”.");
+        JSONObject r = new JSONObject(s);
+        if (r.has("hiba")) throw new IllegalStateException(r.getString("hiba"));
+        return r;
+    }
+
+    private static byte[] letoltes(String u) throws Exception {
         HttpURLConnection h = (HttpURLConnection) new URL(u).openConnection();
         h.setConnectTimeout(15_000);
         h.setReadTimeout(60_000);
@@ -278,25 +298,44 @@ final class Kincsek {
                 byte[] b = new byte[16384];
                 for (int n; (n = i.read(b)) > 0; ) o.write(b, 0, n);
             }
-            String s = o.toString("UTF-8").trim();
-            if (!s.startsWith("{")) throw new IllegalStateException("a webcím nem az ajándékos script, vagy a hozzáférés nem „Bárki”.");
-            JSONObject r = new JSONObject(s);
-            if (r.has("hiba")) throw new IllegalStateException(r.getString("hiba"));
-            return r;
+            return o.toByteArray();
         } finally { h.disconnect(); }
     }
 
     // ------------------------------------------------------------ képek, dalok
 
+    /** A Suno saját címei; a dalt a hivatalos beágyazható lejátszója játssza le. */
+    static final String SUNO = "https://suno.com/embed/";
+    private static final String SUNO_KEP = "https://cdn2.suno.ai/image_";
+    private static final Pattern SUNO_LINK = Pattern.compile("suno\\.com/(?:song|embed)/([0-9a-fA-F-]{36})");
+
+    private static void sunoBorito(Context c, Kincs k) {
+        try { borito(c, k, letoltes(SUNO_KEP + k.suno + ".jpeg")); }
+        catch (Exception e) { /* nincs még kész: hangjegyes lapot kap, és később újra próbálja */ }
+    }
+
+    private static void borito(Context c, Kincs k, byte[] adat) throws Exception {
+        Bitmap b = kicsinyit(dekod(adat), NAGY);
+        ir(fajl(c, k.id, false), b);
+        ir(fajl(c, k.id, true), kicsinyit(b, KICSI));
+    }
+
     /** Elteszi a dalt, és kiveszi belőle a borítóképet, amit a Suno az MP3-ba tesz. */
     private static void dalMent(Context c, Kincs k, byte[] adat) throws Exception {
+        if (adat.length < 20_000) { // szövegfájl egy Suno-linkkel
+            Matcher m = SUNO_LINK.matcher(new String(adat, "UTF-8"));
+            if (!m.find()) throw new IllegalStateException("nincs benne Suno-link");
+            k.suno = m.group(1);
+            sunoBorito(c, k);
+            return;
+        }
         File f = dal(c, k);
         try (FileOutputStream o = new FileOutputStream(f)) { o.write(adat); }
         MediaMetadataRetriever r = new MediaMetadataRetriever();
         try {
             r.setDataSource(f.getPath());
             byte[] b = r.getEmbeddedPicture();
-            if (b != null) ir(fajl(c, k.id, true), kicsinyit(dekod(b), KICSI));
+            if (b != null) borito(c, k, b);
         } catch (RuntimeException e) { // borító nélkül is lejátszható: hangjegyes lapot kap
         } finally { r.release(); }
     }

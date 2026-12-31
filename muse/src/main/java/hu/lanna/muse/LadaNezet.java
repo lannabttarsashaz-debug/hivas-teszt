@@ -27,7 +27,7 @@ public class LadaNezet extends LinearLayout {
         super(c);
         dp = c.getResources().getDisplayMetrics().density;
         boolean zene = lada == Kincsek.Lada.ZENE;
-        int ikon = new int[]{R.drawable.ik_lada_anna, R.drawable.ik_lada_sarkany, R.drawable.ik_zenedoboz}[lada.ordinal()];
+        int ikon = new int[]{R.drawable.ik_lada_anna, R.drawable.ik_lada_sarkany, R.drawable.zenedoboz}[lada.ordinal()];
         setOrientation(VERTICAL);
         setClickable(true); // ami mögötte van, az ne kapjon koppintást
         setBackgroundColor(new int[]{0xF53A1745, 0xF50F3B44, 0xF52A1C66}[lada.ordinal()]);
