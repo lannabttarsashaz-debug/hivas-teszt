@@ -51,6 +51,7 @@ final class Kincsek {
     private static final int NAGY = 1100, KICSI = 360;
     private static final long SZUNET = 15_000;  // ennyi időnként nézi meg a mappákat, amíg a sárkány ébren látszik
     private static final int DOBOZ_MAX = 3;     // egyszerre legfeljebb ennyi doboz jön, a többi rögtön a ládába kerül
+    private static final int BORITO_MAX = 40;   // ennyi próbálkozás után nem keresi tovább a hiányzó borítóképeket
     private static final int PROBA_MAX = 3;     // egy hibás képet ennyiszer próbál letölteni
 
     private Kincsek() { }
@@ -61,6 +62,7 @@ final class Kincsek {
     private static final Map<String, Integer> HIBAK = new HashMap<>();
     private static Context app;
     private static Runnable figyelo;
+    private static int boritoProba;
     private static boolean megy;
     private static String allapot = "";
 
@@ -225,10 +227,9 @@ final class Kincsek {
             for (Kincs r : mind(c)) {
                 if (!r.id.equals(k.id)) continue;
                 megvan = true;
-                if (!r.suno.isEmpty() && !fajl(c, r.id, true).exists() && (h == null || h < PROBA_MAX)) { // a friss dal borítója később is elkészülhet
-                    sunoBorito(c, r);
-                    HIBAK.put(k.id, h == null ? 1 : h + 1);
-                }
+                if (r.suno.isEmpty() || fajl(c, r.id, true).exists() || boritoProba >= BORITO_MAX) continue; // a friss dal borítója később is elkészülhet
+                boritoProba++;
+                sunoBorito(c, r);
             }
             if (megvan || h != null && h >= PROBA_MAX) continue;
             try {
