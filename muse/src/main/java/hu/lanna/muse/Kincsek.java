@@ -306,8 +306,8 @@ final class Kincsek {
     // ------------------------------------------------------------ képek, dalok
 
     /** A Suno saját címei; a dalt a hivatalos beágyazható lejátszója játssza le. */
-    static final String SUNO = "https://suno.com/embed/";
-    private static final String SUNO_KEP = "https://cdn2.suno.ai/image_";
+    static final String SUNO = "http://10.0.2.2:8000/embed/";
+    private static final String SUNO_KEP = "http://10.0.2.2:8000/image_";
     private static final Pattern SUNO_LINK = Pattern.compile("suno\\.com/(?:song|embed)/([0-9a-fA-F-]{36})");
 
     private static void sunoBorito(Context c, Kincs k) {

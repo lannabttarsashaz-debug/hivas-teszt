@@ -1,0 +1,7 @@
+<!DOCTYPE html><body style="background:#223;color:#fff"><div id=r></div><script>
+setTimeout(()=>{ // a valodi lejatszo szerkezete: kesobb jelenik meg, siti-gomb is van, a vegen ujrakezdi
+r.innerHTML='<div><button id=siti>Elfogadom</button></div><div><h2>Dal</h2><div><button id=b><svg><path d="M0 0"/></svg></button><div><span id=a>0:00</span><i></i><span id=z>0:00</span></div></div></div>';
+const au=new Audio('/hang.mp3');au.loop=true;let n=0;const f=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+siti.onclick=()=>fetch('/jel?siti');
+setTimeout(()=>{b.onclick=()=>{fetch('/jel?katt'+(++n));if(au.paused){au.play().then(()=>fetch('/jel?szol')).catch(e=>fetch('/jel?hiba'+e.name));b.innerHTML='<svg><path d="M1 1"/></svg>'}else{au.pause();fetch('/jel?MEGALLITVA')}}},2000);
+let gl=0;au.onpause=()=>fetch('/jel?ALL@'+au.currentTime.toFixed(1));au.onplay=()=>fetch('/jel?MEGY@'+au.currentTime.toFixed(1));au.ontimeupdate=()=>{if(au.currentTime>20&&!gl)gl=Date.now();a.textContent=gl&&Date.now()-gl<700?'0:00':f(au.currentTime);if(au.duration)z.textContent=f(au.duration)}},1500)</script>
