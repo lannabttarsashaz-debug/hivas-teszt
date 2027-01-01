@@ -1,0 +1,19 @@
+1080 2400 2.625
+  9.0 szol ['katt1', 'MEGY@0.0', 'szol']
+ 10.2 vegleg elvettek a hangot ['ALL@5.5']
+ 15.2 +5mp ['MEGY@5.5']
+ 22.0 atmenetileg elvettek ['ALL@11.0', 'MEGY@11.0']
+ 26.2 visszaadtak []
+ 32.5 var []
+ 37.9 var []
+ 44.2 var []
+ 52.2 var []
+ 60.5 var []
+ 67.4 var []
+ 75.2 var []
+vege pid 5101 crash: 
+01-01 10:41:15.280  5101  5101 I FOKUSZ  : keres 1 -> 1
+01-01 10:41:18.543  5101  5101 I FOKUSZ  : asszisztens kapta: -1
+01-01 10:41:23.871  5101  5101 I FOKUSZ  : keres 2 -> 1
+01-01 10:41:27.488  5101  5101 I FOKUSZ  : asszisztens kapta: -1
+
