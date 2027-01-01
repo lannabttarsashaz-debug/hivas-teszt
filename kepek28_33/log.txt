@@ -1,0 +1,19 @@
+1080 2400 2.625
+  9.0 szol ['katt1', 'MEGY@0.0', 'szol']
+ 10.4 vegleg elvettek a hangot ['ALL@4.4']
+ 15.4 +5mp ['MEGY@4.4']
+ 23.5 atmenetileg elvettek ['ALL@12.6', 'MEGY@12.7']
+ 27.6 visszaadtak []
+ 33.6 var []
+ 41.2 var []
+ 49.7 var []
+ 57.3 var []
+ 64.6 var []
+ 72.7 var []
+ 80.1 var []
+vege pid 4967 crash: 
+01-01 10:41:27.244  4967  4967 I FOKUSZ  : keres 1 -> 1
+01-01 10:41:29.812  4967  4967 I FOKUSZ  : asszisztens kapta: -1
+01-01 10:41:37.753  4967  4967 I FOKUSZ  : keres 2 -> 1
+01-01 10:41:40.914  4967  4967 I FOKUSZ  : asszisztens kapta: -1
+
